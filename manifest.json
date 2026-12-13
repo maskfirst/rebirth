@@ -1,0 +1,13 @@
+{
+  "name": "Rebirth",
+  "short_name": "Rebirth",
+  "description": "En vikend na mesec. Nova destinacija. Nova zgodba.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F2F2F7",
+  "theme_color": "#F2F2F7",
+  "lang": "sl",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
