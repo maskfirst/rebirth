@@ -12,7 +12,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <title>Rebirth</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <header class="navbar" id="navbar"><span id="navTitle">Leto</span></header>
@@ -28,6 +28,13 @@
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
       <span>Odkrij</span>
     </button>
+    <button data-tab="chat">
+      <span class="tab-icon">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>
+        <span class="badge" id="chatBadge" hidden></span>
+      </span>
+      <span>Klepet</span>
+    </button>
     <button data-tab="budget">
       <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
       <span>Proračun</span>
@@ -41,9 +48,10 @@
   <div class="backdrop" id="backdrop"></div>
   <section class="sheet" id="sheet" aria-modal="true" role="dialog"></section>
 
-<script src="destinations.js"></script>
-<script src="discover.js"></script>
-<script src="group.js"></script>
-<script src="app.js"></script>
+<script src="destinations.js?v=5"></script>
+<script src="discover.js?v=5"></script>
+<script src="group.js?v=5"></script>
+<script src="chat.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

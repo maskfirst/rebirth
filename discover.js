@@ -82,23 +82,46 @@ function imageFor(d) {
     .finally(() => { delete imgPending[d.id]; });
 }
 
+const SHADE = {
+  strong: 'linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.05) 65%)',
+  soft: 'linear-gradient(to top, rgba(0,0,0,.35), rgba(0,0,0,0) 50%)',
+  none: 'linear-gradient(transparent, transparent)',
+};
+
+/* Atributi za element s sliko: če je naslov slike že znan, jo prikažemo takoj
+   (brskalnik jo ima v predpomnilniku), sicer "nalagam" brez emojija.
+   Emoji se pokaže samo, če slike ni (no-img). */
+function imgAttrs(d, shade = 'soft') {
+  const known = d.id in imgCache, url = imgCache[d.id];
+  const state = known ? (url ? 'has-img' : 'no-img') : 'img-loading';
+  const bg = url ? `${SHADE[shade]}, url(&quot;${url}&quot;), ${gradient(d)}` : gradient(d);
+  return { cls: state, attrs: `data-img="${d.id}" data-shade="${shade}" style="background:${bg}"` };
+}
+
 function hydrateImages(root = document) {
-  root.querySelectorAll('[data-img]:not(.has-img)').forEach(el => {
+  root.querySelectorAll('[data-img].img-loading').forEach(el => {
     const d = destById(el.dataset.img);
     if (!d) return;
     imageFor(d).then(url => {
-      if (!url) return;
+      const fail = () => { el.classList.remove('img-loading'); el.classList.add('no-img'); };
+      if (!url) return fail();
       const img = new Image();
       img.onload = () => {
-        const shade = el.dataset.shade === 'strong'
-          ? 'linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.05) 65%), '
-          : 'linear-gradient(to top, rgba(0,0,0,.35), rgba(0,0,0,0) 50%), ';
-        el.style.backgroundImage = `${shade}url("${url}")`;
+        el.style.background = `${SHADE[el.dataset.shade] || SHADE.soft}, url("${url}"), ${gradient(d)}`;
+        el.classList.remove('img-loading');
         el.classList.add('has-img');
       };
+      img.onerror = fail;
       img.src = url;
     });
   });
+}
+
+/* V ozadju vnaprej naloži vse slike, da so ob odprtju takoj tam */
+function prefetchImages() {
+  const go = () => DESTINATIONS.forEach((d, k) => setTimeout(() =>
+    imageFor(d).then(url => { if (url) new Image().src = url; }), k * 120));
+  ('requestIdleCallback' in window) ? requestIdleCallback(go, { timeout: 3000 }) : setTimeout(go, 1500);
 }
 
 /* ---------- Datumi vikenda ---------- */
@@ -211,8 +234,9 @@ function discResults() {
   const card = d => {
     const p = planned.get(d.id);
     const prop = (state.trips[m].proposals || []).find(x => x.dest_id === d.id);
+    const im = imgAttrs(d, 'soft');
     return `<button class="dcard" data-dest="${d.id}">
-      <div class="dcard-img" data-img="${d.id}" style="background:${gradient(d)}">
+      <div class="dcard-img ${im.cls}" ${im.attrs}>
         <span class="dcard-emoji">${d.emoji}</span>
         <span class="dcard-price">~${destCost(d)} €</span>
         ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">👍 ${prop.votes.length}</span>` : ''}
@@ -228,7 +252,7 @@ function discResults() {
   return `
     ${featured ? `
       <div class="section-header">Priporočeno za ${MONTHS[m].toLowerCase()}</div>
-      <button class="feature" data-dest="${featured.id}" data-img="${featured.id}" data-shade="strong" style="background:${gradient(featured)}">
+      <button class="feature ${imgAttrs(featured, 'strong').cls}" data-dest="${featured.id}" ${imgAttrs(featured, 'strong').attrs}>
         <span class="feature-emoji">${featured.emoji}</span>
         <span class="feature-eyebrow">${featured.flag} ${esc(featured.country)} · ${typeNames(featured)}</span>
         <span class="feature-title">${esc(featured.name)}</span>
@@ -317,7 +341,7 @@ function renderDest(id, m) {
       <h2>${esc(d.name)}</h2><span></span>
     </div>
     <div class="sheet-body">
-      <div class="dhero" data-img="${d.id}" data-shade="strong" style="background:${gradient(d)}">
+      <div class="dhero ${imgAttrs(d, 'strong').cls}" ${imgAttrs(d, 'strong').attrs}>
         <span class="dhero-emoji">${d.emoji}</span>
         <div class="dhero-eyebrow">${d.flag} ${esc(d.country)} · ${typeNames(d)}</div>
         <div class="dhero-title">${esc(d.name)}</div>

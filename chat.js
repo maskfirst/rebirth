@@ -1,0 +1,168 @@
+/* ===== Rebirth · klepet skupine ===== */
+const chat = { msgs: [], lastId: 0, groupId: null, pending: [], loading: false, tick: 0 };
+const readKey = () => 'rebirth-chat-read-' + (cloud.data ? cloud.data.group.id : '');
+const lastRead = () => +localStorage.getItem(readKey()) || 0;
+
+function resetChatIfGroupChanged() {
+  const gid = cloud.data ? cloud.data.group.id : null;
+  if (gid !== chat.groupId) { chat.msgs = []; chat.lastId = 0; chat.pending = []; chat.groupId = gid; }
+}
+
+async function fetchMessages() {
+  if (!inGroup() || chat.loading) return;
+  resetChatIfGroupChanged();
+  chat.loading = true;
+  try {
+    const fresh = await rpc('get_messages', { p_token: cloud.token, p_after_id: chat.lastId, p_limit: 200 });
+    if (fresh.length) {
+      const seen = new Set(chat.msgs.map(m => m.id));
+      fresh.forEach(m => { if (!seen.has(m.id)) chat.msgs.push(m); });
+      chat.lastId = chat.msgs[chat.msgs.length - 1].id;
+      if (tab === 'chat') { drawMessages(); markRead(); }
+    }
+  } catch (e) { /* tiho: naslednjič poskusimo znova */ }
+  chat.loading = false;
+  updateChatBadge();
+}
+
+function markRead() {
+  if (chat.lastId && document.visibilityState === 'visible') localStorage.setItem(readKey(), chat.lastId);
+  updateChatBadge();
+}
+
+function updateChatBadge() {
+  const b = document.getElementById('chatBadge');
+  if (!b) return;
+  const n = inGroup() ? chat.msgs.filter(m => m.id > lastRead() && m.member_id !== myId()).length : 0;
+  b.textContent = n > 9 ? '9+' : n;
+  b.hidden = !n || tab === 'chat';
+}
+
+/* ---------- Pogled ---------- */
+function viewChat() {
+  if (!inGroup()) return `
+    <h1 class="large-title">Klepet</h1>
+    <div class="empty"><div class="big">💬</div><h3>Klepet je za skupine</h3>
+      <p>Ustvari skupino ali se pridruži prijateljem, pa se lahko dogovarjate kar tukaj.</p>
+      <button class="big-btn" style="margin-top:20px" id="openGroupFromChat">Skupina s prijatelji</button></div>`;
+  resetChatIfGroupChanged();
+  return `
+    <h1 class="large-title">Klepet</h1>
+    <p class="subtitle">${esc(cloud.data.group.name)} · ${members().map(m => esc(memberName(m.id))).join(', ')}</p>
+    <div id="chatList" class="chat-list"></div>
+    <div class="composer" id="composer">
+      <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Sporočilo"></textarea>
+      <button id="chatSend" aria-label="Pošlji"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </div>`;
+}
+
+function dayLabel(d) {
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  if (diff === 0) return 'Danes';
+  if (diff === 1) return 'Včeraj';
+  return d.toLocaleDateString('sl-SI', { weekday: diff < 7 ? 'long' : undefined, day: 'numeric', month: 'long' });
+}
+const hhmm = d => d.toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' });
+const linkify = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+
+function drawMessages() {
+  const list = document.getElementById('chatList');
+  if (!list) return;
+  const all = [...chat.msgs, ...chat.pending];
+  if (!all.length) {
+    list.innerHTML = `<div class="chat-empty">Še ni sporočil.<br>Napiši prvo, npr. kam gremo naslednji mesec? 🌍</div>`;
+    return;
+  }
+  const me = myId();
+  let html = '', prevDay = '', prev = null;
+  all.forEach((m, k) => {
+    const d = new Date(m.created_at);
+    const dl = dayLabel(d);
+    if (dl !== prevDay) { html += `<div class="chat-day">${dl}</div>`; prevDay = dl; prev = null; }
+    const next = all[k + 1];
+    const sameAsPrev = prev && prev.member_id === m.member_id && d - new Date(prev.created_at) < 5 * 60e3;
+    const sameAsNext = next && next.member_id === m.member_id && new Date(next.created_at) - d < 5 * 60e3
+      && dayLabel(new Date(next.created_at)) === dl;
+    const mine = m.member_id === me;
+    const who = memberById(m.member_id);
+    html += `<div class="msg ${mine ? 'mine' : 'theirs'} ${sameAsPrev ? 'cont' : ''} ${sameAsNext ? 'more' : ''} ${m.pending ? 'pending' : ''} ${m.failed ? 'failed' : ''}" ${m.failed ? `data-retry="${m.tmp}"` : ''}>
+      ${!mine ? `<div class="msg-av">${sameAsNext ? '' : avatar(who, 'md')}</div>` : ''}
+      <div class="msg-body">
+        ${!mine && !sameAsPrev ? `<div class="msg-name">${esc(who ? who.name : 'Bivši član')}</div>` : ''}
+        <div class="bubble">${linkify(m.text)}</div>
+        ${!sameAsNext ? `<div class="msg-time">${m.failed ? 'Ni poslano · tapni za ponovni poskus' : m.pending ? 'Pošiljam …' : hhmm(d)}</div>` : ''}
+      </div>
+    </div>`;
+    prev = m;
+  });
+  const nearBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
+  list.innerHTML = html;
+  if (nearBottom || drawMessages.forceScroll) { window.scrollTo(0, document.body.scrollHeight); drawMessages.forceScroll = false; }
+}
+
+/* Po render() na zavihku Klepet */
+function afterChatRender() {
+  const go = document.getElementById('openGroupFromChat');
+  if (go) go.onclick = () => openGroupSheet();
+  if (!inGroup()) return;
+  drawMessages.forceScroll = true;
+  drawMessages();
+  markRead();
+  if (!chat.msgs.length) fetchMessages();
+
+  const input = $('#chatInput'), send = $('#chatSend');
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; send.classList.toggle('ready', !!input.value.trim()); };
+  input.value = chat.draftText || '';
+  grow();
+  input.oninput = () => { chat.draftText = input.value; grow(); };
+  input.onkeydown = e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); sendMessage(); }
+  };
+  send.onclick = () => { sendMessage(); input.focus(); };
+}
+
+async function sendMessage(retryTmp) {
+  let p;
+  if (retryTmp) {
+    p = chat.pending.find(x => x.tmp === retryTmp);
+    if (!p) return;
+    p.failed = false; p.pending = true;
+  } else {
+    const input = $('#chatInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = ''; chat.draftText = ''; input.style.height = 'auto'; $('#chatSend').classList.remove('ready');
+    p = { tmp: 't' + Date.now(), member_id: myId(), text, created_at: new Date().toISOString(), pending: true };
+    chat.pending.push(p);
+  }
+  drawMessages.forceScroll = true;
+  drawMessages();
+  try {
+    const m = await rpc('send_message', { p_token: cloud.token, p_text: p.text });
+    chat.pending = chat.pending.filter(x => x !== p);
+    if (!chat.msgs.some(x => x.id === m.id)) chat.msgs.push(m);
+    chat.msgs.sort((a, b) => a.id - b.id);
+    chat.lastId = Math.max(chat.lastId, m.id);
+    drawMessages(); markRead();
+    fetchMessages();
+  } catch (e) {
+    p.pending = false; p.failed = true;
+    drawMessages();
+  }
+}
+
+document.addEventListener('click', e => {
+  const r = e.target.closest('[data-retry]');
+  if (r) sendMessage(r.dataset.retry);
+});
+
+/* Osveževanje: na odprtem klepetu vsake 3 s, sicer vsakih 15 s (za značko) */
+setInterval(() => {
+  if (!inGroup() || document.visibilityState !== 'visible') return;
+  chat.tick++;
+  if (tab === 'chat' || chat.tick % 5 === 0) fetchMessages();
+}, 3000);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { fetchMessages(); if (tab === 'chat') markRead(); }
+});

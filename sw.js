@@ -1,6 +1,9 @@
-// Preprost offline cache za Rebirth
-const CACHE = 'rebirth-v4';
-const FILES = ['./', './index.html', './styles.css', './destinations.js', './discover.js', './group.js', './app.js', './manifest.json', './icon.svg'];
+// Preprost offline cache za Rebirth.
+// OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
+const VERSION = 5;
+const CACHE = 'rebirth-v' + VERSION;
+const FILES = ['./', './index.html', './manifest.json', './icon.svg',
+  ...['styles.css', 'destinations.js', 'discover.js', 'group.js', 'chat.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
@@ -14,7 +17,12 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   // Podatki skupine (Supabase) gredo vedno naravnost na strežnik
   if (e.request.method !== 'GET' || url.hostname.endsWith('supabase.co')) return;
-  e.respondWith(fetch(e.request).then(r => {
+  // Lastne datoteke vedno preveri pri strežniku (no-cache), da ni mešanja starih in novih
+  // (navigacijske zahteve ne moremo kopirati z novimi nastavitvami, zato jih pošljemo po URL-ju)
+  const own = url.origin === location.origin;
+  const go = own ? fetch(e.request.mode === 'navigate' ? e.request.url : new Request(e.request, { cache: 'no-cache' }),
+    e.request.mode === 'navigate' ? { cache: 'no-cache', credentials: 'same-origin' } : undefined) : fetch(e.request);
+  e.respondWith(go.then(r => {
     const copy = r.clone();
     caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
     return r;

@@ -89,7 +89,8 @@ async function refreshGroup({ silent = false } = {}) {
 
 /* Ob novih podatkih osveži pogled, odprto okno pa samo, kjer je varno */
 function liveRerender() {
-  render();
+  if (tab === 'chat') { drawMessages(); updateChatBadge(); } // ne podiraj sporočila, ki ga pišeš
+  else render();
   const box = document.getElementById('propBox');
   if (box && draft) { box.innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages(box); }
 }
@@ -143,7 +144,8 @@ function proposalsHTML(m) {
     const chosen = draft ? draft.destId === p.dest_id : t.destId === p.dest_id;
     const voters = p.votes.map(id => avatar(memberById(id), 'sm')).join('');
     return `<div class="row prop">
-      <span class="icon-sq prop-img" ${d ? `data-img="${d.id}" style="background:${gradient(d)}"` : 'style="background:var(--fill2)"'}>${d ? d.emoji : '📍'}</span>
+      ${d ? `<span class="icon-sq prop-img ${imgAttrs(d, 'none').cls}" ${imgAttrs(d, 'none').attrs}><span class="pi-emoji">${d.emoji}</span></span>`
+        : '<span class="icon-sq prop-img no-img" style="background:var(--fill2)"><span class="pi-emoji">📍</span></span>'}
       <span class="row-main">
         <div class="row-title">${esc(p.dest_name)}</div>
         <div class="row-sub prop-sub"><span class="avs">${voters}</span>${esc(memberName(p.proposed_by))} predlaga${d ? ' · ~' + destCost(d) + ' €' : ''}</div>
@@ -384,9 +386,10 @@ async function startApp() {
 
   if (cloud.token && cloud.data) applyServer(cloud.data); // takoj iz predpomnilnika, nato osveži
   render();
-  if (cloud.token) refreshGroup({ silent: !!cloud.data });
+  if (cloud.token) refreshGroup({ silent: !!cloud.data }).then(ok => { if (ok) fetchMessages(); });
 
   if (h.get('join') && !inGroup()) openGroupSheet('join', h.get('join').toUpperCase().slice(0, 6));
+  prefetchImages();
 
   setInterval(() => { if (cloud.token && document.visibilityState === 'visible') refreshGroup({ silent: true }); }, 15000);
   document.addEventListener('visibilitychange', () => {

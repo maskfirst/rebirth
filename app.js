@@ -41,16 +41,19 @@ const CHEV = '<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg
 const CHECK = '<span class="check"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3"/></svg></span>';
 
 /* ---------- Tabi ---------- */
-const TITLES = { year: 'Leto ' + YEAR, discover: 'Odkrij', budget: 'Proračun', stories: 'Zgodbe' };
+const TITLES = { year: 'Leto ' + YEAR, discover: 'Odkrij', chat: 'Klepet', budget: 'Proračun', stories: 'Zgodbe' };
 let tab = 'year';
 
 function render() {
   const v = $('#view');
   v.style.animation = 'none'; v.offsetHeight; v.style.animation = '';
-  v.innerHTML = ({ year: viewYear, discover: viewDiscover, budget: viewBudget, stories: viewStories })[tab]();
-  $('#navTitle').textContent = TITLES[tab];
+  v.innerHTML = ({ year: viewYear, discover: viewDiscover, chat: viewChat, budget: viewBudget, stories: viewStories })[tab]();
+  $('#navTitle').textContent = tab === 'chat' && inGroup() ? cloud.data.group.name : TITLES[tab];
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.body.classList.toggle('chat-mode', tab === 'chat' && inGroup());
   hydrateImages(v);
+  if (tab === 'chat') afterChatRender();
+  updateChatBadge();
 }
 
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => {
