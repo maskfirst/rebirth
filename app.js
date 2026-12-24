@@ -27,6 +27,7 @@ const state = load();
 // V skupini so state.trips podatki skupine; osebni načrt počaka v soloTrips.
 let soloTrips = null;
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify({ ...state, trips: soloTrips || state.trips }));
+const savePlan = () => { save(); planChanged(); }; // osebni načrt gre tudi v profil
 
 /* ---------- Pomočniki ---------- */
 const $ = s => document.querySelector(s);
@@ -89,7 +90,7 @@ function viewYear() {
   }).join('');
 
   return `
-    <h1 class="large-title">Leto ${YEAR}</h1>
+    <div class="title-row"><h1 class="large-title">Leto ${YEAR}</h1>${profileBtnHTML()}</div>
     <p class="subtitle">En vikend na mesec. Nova destinacija. Nova zgodba.</p>
 
     <div class="card hero">
@@ -281,12 +282,12 @@ function openSheet(i) {
     $('#pplMinus').onclick = () => { draft.people = Math.max(1, draft.people - 1); $('#pplVal').textContent = draft.people; renderBudgetBox(); refreshRes(); };
     $('#pplPlus').onclick = () => { draft.people = Math.min(30, draft.people + 1); $('#pplVal').textContent = draft.people; renderBudgetBox(); refreshRes(); };
     $('#resetBtn').onclick = () => {
-      if (confirm(`Počistim vse podatke za ${MONTHS[draftIdx]}?`)) { state.trips[draftIdx] = blankTrip(); save(); closeSheet(); render(); }
+      if (confirm(`Počistim vse podatke za ${MONTHS[draftIdx]}?`)) { state.trips[draftIdx] = blankTrip(); savePlan(); closeSheet(); render(); }
     };
   }
   $('#cancel').onclick = closeSheet;
   $('#saveBtn').onclick = async () => {
-    if (!group) { state.trips[draftIdx] = draft; save(); closeSheet(); render(); return; }
+    if (!group) { state.trips[draftIdx] = draft; savePlan(); closeSheet(); render(); return; }
     const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Shranjujem …';
     try {
       await saveGroupTrip(draftIdx, orig, draft);

@@ -12,9 +12,10 @@ async function fetchMessages() {
   if (!inGroup() || chat.loading) return;
   resetChatIfGroupChanged();
   chat.loading = true;
+  const token = cloud.token;
   try {
     const fresh = await rpc('get_messages', { p_token: cloud.token, p_after_id: chat.lastId, p_limit: 200 });
-    if (fresh.length) {
+    if (fresh.length && token === cloud.token) {
       const seen = new Set(chat.msgs.map(m => m.id));
       fresh.forEach(m => { if (!seen.has(m.id)) chat.msgs.push(m); });
       chat.lastId = chat.msgs[chat.msgs.length - 1].id;

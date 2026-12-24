@@ -532,3 +532,33 @@ body.chat-mode .view { padding-bottom: calc(160px + var(--safe-b)); }
   a.row:hover { background: var(--fill); }
   button.row:hover { background: var(--fill); }
 }
+
+/* ---------- Prijava in profil ---------- */
+.auth { display: none; }
+body.auth-mode > .auth {
+  display: flex; flex-direction: column; justify-content: center; min-height: 100vh; min-height: 100dvh;
+  max-width: 420px; margin: 0 auto; padding: calc(32px + var(--safe-t)) 24px calc(32px + var(--safe-b));
+  text-align: center;
+}
+body.auth-mode > .navbar, body.auth-mode > .view, body.auth-mode > .tabbar { display: none; }
+.auth-icon { width: 96px; height: 96px; border-radius: 22px; margin: 0 auto 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, .15); }
+.auth h1 { font-size: 34px; font-weight: 700; letter-spacing: .37px; line-height: 1.15; margin: 0 0 8px; overflow-wrap: anywhere; }
+.auth-lead { color: var(--label2); font-size: 17px; line-height: 1.4; margin: 0 0 28px; }
+.auth .row input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; text-align: center; min-height: 36px; }
+.auth .list:focus-within { box-shadow: 0 0 0 2px var(--blue); }
+.auth input::placeholder { color: var(--label3); }
+.auth input.code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0; text-transform: uppercase; }
+.auth-error { color: var(--red); font-size: 15px; min-height: 20px; margin: 8px 0 0; }
+.auth-error + .big-btn { margin-top: 8px; }
+.auth-switch { color: var(--blue); min-height: 44px; margin-top: 10px; }
+.auth-note { color: var(--label2); font-size: 13px; line-height: 1.4; margin: 10px 0 0; }
+.auth-warn { font-size: 15px; line-height: 1.4; color: var(--label2); margin: 20px 0 4px; }
+.auth-warn b { color: var(--label); }
+.auth-invite { background: color-mix(in srgb, var(--blue) 12%, transparent); border-radius: 12px; padding: 12px; margin: 0 0 16px; font-size: 15px; }
+.auth-code {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: clamp(18px, 5.6vw, 24px); font-weight: 700;
+  letter-spacing: 0; text-align: center; padding: 20px 8px; white-space: nowrap;
+  -webkit-user-select: all; user-select: all;
+}
+.title-row { display: flex; align-items: center; justify-content: space-between; }
+.profile-btn { flex: none; min-width: 44px; min-height: 44px; display: grid; place-items: center; }

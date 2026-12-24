@@ -411,7 +411,7 @@ async function addDestToMonth(d, m, w) {
   t.dest = d.name;
   t.destId = d.id;
   if (!t.date) t.date = w.ci;
-  save();
+  savePlan();
   closeSheet();
   disc.month = m;
   render();

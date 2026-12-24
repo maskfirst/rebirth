@@ -1,5 +1,5 @@
 /* ===== Rebirth · skupina s prijatelji (Supabase) =====
-   Vsak član ima osebni ključ (token), shranjen samo na njegovi napravi.
+   Član skupine je vezan na profil (profile.js); ključ člana (token) naprava dobi ob prijavi.
    Vse operacije gredo prek funkcij v bazi, ki ključ preverijo. */
 const SB_URL = 'https://lfyuwjkamblvlvsfxeru.supabase.co';
 const SB_KEY = 'sb_publishable_vRq28mglTd3eD_OrCsyOdA_c3R0MAUp'; // javni ključ, varen za aplikacijo
@@ -9,7 +9,9 @@ const ERRORS = {
   group_not_found: 'Skupine s to kodo ni. Preveri kodo.',
   name_required: 'Vpiši ime.',
   group_full: 'Skupina je polna (največ 20 članov).',
-  invalid_token: 'Ta naprava ni več povezana s skupino.',
+  invalid_token: 'Nisi več član te skupine.',
+  name_taken: 'To ime je že zasedeno. Izberi drugo.',
+  invalid_profile: 'Profila s to kodo ni. Preveri kodo.',
 };
 
 const cloud = (() => {
@@ -41,8 +43,9 @@ async function rpc(fn, args = {}) {
 const errText = e => ERRORS[e.message] || (e.message === 'offline' ? 'Ni internetne povezave.' : 'Napaka: ' + e.message);
 
 /* ---------- Člani ---------- */
-const members = () => (cloud.data && cloud.data.members) || [];
-const memberById = id => members().find(m => m.id === id);
+const allMembers = () => (cloud.data && cloud.data.members) || []; // tudi tisti, ki so skupino zapustili
+const members = () => allMembers().filter(m => m.active !== false);
+const memberById = id => allMembers().find(m => m.id === id);
 const myId = () => cloud.data && cloud.data.me;
 function avatar(m, cls = '') {
   if (!m) return `<span class="av ${cls}" style="background:var(--label3)">?</span>`;
@@ -54,7 +57,7 @@ const memberName = id => { const m = memberById(id); return m ? (m.id === myId()
 function applyServer(data) {
   cloud.data = data;
   if (!soloTrips) soloTrips = state.trips;
-  const n = Math.max(1, data.members.length);
+  const n = Math.max(1, members().length);
   state.trips = Array.from({ length: 12 }, (_, m) => {
     const t = data.trips.find(x => x.month === m) || {};
     const mine = data.stories.find(s => s.month === m && s.member_id === data.me);
@@ -70,9 +73,11 @@ function applyServer(data) {
 }
 
 async function refreshGroup({ silent = false } = {}) {
-  if (!cloud.token) return false;
+  const token = cloud.token;
+  if (!token) return false;
   try {
-    const data = await rpc('get_state', { p_token: cloud.token });
+    const data = await rpc('get_state', { p_token: token });
+    if (token !== cloud.token) return false; // medtem odjavljen ali v drugi skupini
     const raw = JSON.stringify(data);
     const changed = raw !== cloud.raw;
     cloud.raw = raw;
@@ -81,6 +86,7 @@ async function refreshGroup({ silent = false } = {}) {
     if (changed) liveRerender();
     return true;
   } catch (e) {
+    if (token !== cloud.token) return false;
     if (e.message === 'invalid_token') { leaveGroup(); toast(ERRORS.invalid_token); }
     else if (!silent) toast(errText(e));
     return false;
@@ -191,7 +197,9 @@ async function proposeDest(d, m) {
 
 /* ---------- Poravnava: kdo komu dolguje ---------- */
 function settlement() {
-  const ms = members();
+  // Kdor je skupino zapustil, šteje le, če je kaj plačal
+  const payers = new Set(state.trips.flatMap(t => t.expenses.map(e => e.paidBy)));
+  const ms = allMembers().filter(m => m.active !== false || payers.has(m.id));
   const bal = Object.fromEntries(ms.map(m => [m.id, 0]));
   const paid = Object.fromEntries(ms.map(m => [m.id, 0]));
   state.trips.forEach(t => {
@@ -211,14 +219,14 @@ function settlement() {
     if (debt[i].v < 0.005) i++;
     if (cred[j].v < 0.005) j++;
   }
-  return { paid, moves };
+  return { ms, paid, moves };
 }
 
 function settlementHTML() {
-  const { paid, moves } = settlement();
+  const { ms, paid, moves } = settlement();
   const any = Object.values(paid).some(v => v > 0);
   if (!any) return '';
-  const paidRows = members().map(m => `<div class="row">${avatar(m)}
+  const paidRows = ms.map(m => `<div class="row">${avatar(m)}
       <span class="row-main">${esc(memberName(m.id))}</span><span class="row-trail">plačal ${eur(paid[m.id])}</span></div>`).join('');
   const moveRows = moves.length ? moves.map(x => `<div class="row">
       ${avatar(memberById(x.from))}<span class="arrow">→</span>${avatar(memberById(x.to))}
@@ -288,21 +296,16 @@ function renderGroupSheet(prefillCode = '') {
         <div class="section-header">Člani · ${members().length}</div>
         <div class="list settle">${rows}</div>
 
-        <div class="section-header">Ta naprava</div>
-        <div class="list">
-          <button class="row" id="copyMyLink"><span class="row-main"><div class="row-title" style="color:var(--blue)">Prijava na drugi napravi</div>
-            <div class="row-sub">Kopira tvojo osebno povezavo</div></span></button>
-          <button class="row danger" id="leaveGroup">Odjavi to napravo iz skupine</button>
-        </div>
-        <p class="section-footer">Osebne povezave ne deli z drugimi: z njo se lahko kdorkoli prijavi kot ti. Za povabilo uporabi kodo.</p>
+        <div class="section-header"></div>
+        <div class="list"><button class="row danger" id="leaveGroup">Zapusti skupino</button></div>
+        <p class="section-footer">Tvoji stroški, zgodbe in sporočila ostanejo v skupini. S kodo se lahko kadarkoli vrneš.</p>
       </div>`;
     $('#cancel').onclick = closeSheet;
     $('#shareInvite').onclick = () => shareInvite(g);
-    $('#copyMyLink').onclick = () => copyText(`${appBase()}#t=${cloud.token}`, 'Osebna povezava kopirana');
-    $('#leaveGroup').onclick = () => {
-      if (confirm('Odjavim to napravo? Skupina in podatki ostanejo, ponovno se lahko pridružiš s kodo (kot nov član) ali z osebno povezavo.')) {
-        closeSheet(); leaveGroup(); toast('Naprava odjavljena');
-      }
+    $('#leaveGroup').onclick = async () => {
+      if (!confirm(`Zapustiš skupino "${g.name}"? Koda za vrnitev: ${g.code}`)) return;
+      try { await rpc('group_leave', { p_token: cloud.token }); closeSheet(); leaveGroup(); toast('Skupina zapuščena'); }
+      catch (e) { toast(errText(e)); }
     };
     return;
   }
@@ -324,36 +327,31 @@ function renderGroupSheet(prefillCode = '') {
       ${groupMode === 'create' ? `
         <div class="list">
           <div class="row field"><label>Ime skupine</label><input id="gName" placeholder="npr. Ekipa 2027" maxlength="60"></div>
-          <div class="row field"><label>Tvoje ime</label><input id="gMe" placeholder="npr. Julijan" maxlength="40" value="${esc(localStorage.getItem('rebirth-name') || '')}"></div>
           ${hasLocal ? `<div class="row"><span class="row-main">Prenesi moj obstoječi načrt</span><input type="checkbox" class="ios-toggle" id="gMigrate" checked></div>` : ''}
         </div>
         <button class="big-btn" id="gGo">Ustvari skupino</button>
         <p class="section-footer">Dobil boš 6-mestno kodo, ki jo pošlješ prijateljem.</p>` : `
         <div class="list">
           <div class="row field"><label>Koda</label><input id="gCode" placeholder="ABC234" maxlength="6" autocapitalize="characters" value="${esc(prefillCode)}" style="text-transform:uppercase;letter-spacing:2px"></div>
-          <div class="row field"><label>Tvoje ime</label><input id="gMe" placeholder="npr. Julijan" maxlength="40" value="${esc(localStorage.getItem('rebirth-name') || '')}"></div>
         </div>
         <button class="big-btn" id="gGo">Pridruži se</button>
-        <p class="section-footer">Kodo dobiš od prijatelja, ki je ustvaril skupino.${hasLocal ? ' Tvoj osebni načrt ostane shranjen na tej napravi.' : ''}</p>`}
+        <p class="section-footer">Kodo dobiš od prijatelja, ki je ustvaril skupino.${hasLocal ? ' Tvoj osebni načrt ostane shranjen v profilu.' : ''}</p>`}
     </div>`;
 
   $('#cancel').onclick = closeSheet;
   sh.querySelectorAll('[data-gm]').forEach(b => b.onclick = () => { groupMode = b.dataset.gm; renderGroupSheet(); });
   $('#gGo').onclick = async () => {
-    const me = $('#gMe').value.trim();
-    if (!me) return $('#gMe').focus();
-    localStorage.setItem('rebirth-name', me);
     const btn = $('#gGo'); btn.disabled = true; btn.textContent = 'Povezujem …';
     try {
       if (groupMode === 'create') {
         const name = $('#gName').value.trim();
         if (!name) { btn.disabled = false; btn.textContent = 'Ustvari skupino'; return $('#gName').focus(); }
         const migrate = !!($('#gMigrate') && $('#gMigrate').checked);
-        await enterGroup(await rpc('create_group', { p_group_name: name, p_member_name: me }), migrate);
+        await enterGroup(await rpc('group_create', { p_profile: profile.code, p_group_name: name }), migrate);
       } else {
         const code = $('#gCode').value.trim().toUpperCase();
         if (code.length !== 6) { btn.disabled = false; btn.textContent = 'Pridruži se'; return $('#gCode').focus(); }
-        await enterGroup(await rpc('join_group', { p_code: code, p_member_name: me }), false);
+        await enterGroup(await rpc('group_join', { p_profile: profile.code, p_code: code }), false);
       }
     } catch (e) {
       toast(errText(e));
@@ -381,15 +379,18 @@ async function copyText(text, msg) {
 /* ---------- Zagon ---------- */
 async function startApp() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get('t')) { cloud.token = h.get('t'); cloud.data = null; persistCloud(); }
+  pendingJoin = cleanCode(h.get('join') || '').slice(0, 6);
   history.replaceState(null, '', location.pathname + location.search);
 
-  if (cloud.token && cloud.data) applyServer(cloud.data); // takoj iz predpomnilnika, nato osveži
-  render();
-  if (cloud.token) refreshGroup({ silent: !!cloud.data }).then(ok => { if (ok) fetchMessages(); });
-
-  if (h.get('join') && !inGroup()) openGroupSheet('join', h.get('join').toUpperCase().slice(0, 6));
-  prefetchImages();
+  if (!profile.code) {
+    cloud.token = null; cloud.data = null; persistCloud(); // članstva izpred profilov ne veljajo več
+    showAuth('new');
+  } else {
+    if (cloud.token && cloud.data) applyServer(cloud.data); // takoj iz predpomnilnika, nato osveži
+    enterApp();
+    syncProfile();
+    if (cloud.token) refreshGroup({ silent: !!cloud.data }).then(ok => { if (ok) fetchMessages(); });
+  }
 
   setInterval(() => { if (cloud.token && document.visibilityState === 'visible') refreshGroup({ silent: true }); }, 15000);
   document.addEventListener('visibilitychange', () => {
