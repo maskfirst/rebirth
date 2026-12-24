@@ -1,5 +1,5 @@
 /* ===== Rebirth · Odkrij (priporočila destinacij) ===== */
-const disc = { month: null, budget: 250, type: 'all', maxHours: 0, country: 'all' };
+const disc = { month: null, budget: null /* = proračun */, type: 'all', maxHours: 0, country: 'all', showOff: false };
 
 const destById = id => DESTINATIONS.find(d => d.id === id);
 const inSeason = (d, m) => !d.months || d.months.includes(m + 1);
@@ -172,112 +172,112 @@ function bookingFooter(w, people) {
 }
 
 /* ---------- Pogled ---------- */
+const discBudget = () => disc.budget ?? limit();
+const sliderMin = () => Math.min(80, limit());
+const sliderMax = () => Math.max(250, limit());
+const sliderPct = v => (v - sliderMin()) / (sliderMax() - sliderMin()) * 100 + '%';
+const FILTER_ICON = '<svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></svg>';
+
+function filterSummary() {
+  return [MONTHS[disc.month], `do ${discBudget()} €`, disc.maxHours && `do ${String(disc.maxHours).replace('.', ',')} h`,
+    disc.country !== 'all' && disc.country].filter(Boolean).join(' · ');
+}
+
 function viewDiscover() {
   if (disc.month == null) disc.month = firstUnplanned();
-  const o = origin();
-  const monthChips = MONTHS.map((m, i) => {
-    const t = state.trips[i];
-    return `<button class="chip ${i === disc.month ? 'active' : ''}" data-dm="${i}">${m.slice(0, 3)}${t.done ? ' ✓' : t.dest ? ' •' : ''}</button>`;
-  }).join('');
-  const typeChips = TYPES.map(t => `<button class="chip ${t.id === disc.type ? 'active' : ''}" data-dt="${t.id}">${t.name}</button>`).join('');
-  const originOpts = (o.id === 'gps' ? `<option value="gps-current" selected>📍 Moja lokacija</option>` : '') +
-    ORIGINS.map(x => `<option value="${x.id}" ${x.id === o.id ? 'selected' : ''}>${x.name}</option>`).join('') +
-    `<option value="gps">📍 ${o.id === 'gps' ? 'Osveži mojo lokacijo' : 'Uporabi mojo lokacijo'}</option>`;
-  const hourOpts = MAX_HOURS.map(h => `<option value="${h.v}" ${h.v === disc.maxHours ? 'selected' : ''}>${h.name}</option>`).join('');
-  const countryOpts = `<option value="all">Vse države</option>` +
-    COUNTRIES.map(c => `<option ${c === disc.country ? 'selected' : ''}>${c}</option>`).join('');
-
   return `
-    <h1 class="large-title">Odkrij</h1>
-    <p class="subtitle">Vikend destinacije, izbrane za tvoj proračun.</p>
-
-    <div class="chips" id="monthChips">${monthChips}</div>
-
-    <div class="list filters">
-      <div class="row field"><label>📍 Izhodišče</label><select id="originSel">${originOpts}</select></div>
-      <div class="row field"><label>🚗 Vožnja</label><select id="hoursSel">${hourOpts}</select></div>
-      <div class="row field"><label>🌍 Država</label><select id="countrySel">${countryOpts}</select></div>
-      <div class="row budget-filter">
-        <div class="budget-top"><span>💶 Na osebo do</span><b id="budgetVal">${disc.budget} €</b></div>
-        <input type="range" id="budgetRange" min="80" max="250" step="10" value="${disc.budget}" style="--p:${(disc.budget - 80) / 170 * 100}%">
-      </div>
-    </div>
-
-    <div class="chips" id="typeChips">${typeChips}</div>
-
+    <div class="title-row"><h1 class="large-title">Odkrij</h1>
+      <button class="icon-btn" id="openFilters" aria-label="Filtri">${FILTER_ICON}</button></div>
+    <p class="subtitle" id="discSummary">${esc(filterSummary())}</p>
+    <div class="chips">${TYPES.map(t => `<button class="chip ${t.id === disc.type ? 'active' : ''}" data-dt="${t.id}">${t.name}</button>`).join('')}</div>
     <div id="discResults">${discResults()}</div>`;
 }
 
+function openFilters() {
+  const o = origin();
+  const opt = (v, name, sel) => `<option value="${v}" ${sel ? 'selected' : ''}>${name}</option>`;
+  $('#sheet').innerHTML = `<div class="grabber"></div>
+    <div class="sheet-nav"><button class="btn-l" id="filReset">Ponastavi</button><h2>Filtri</h2><button class="btn-r" id="cancel">Končano</button></div>
+    <div class="sheet-body">
+      <div class="list filters" style="margin-top:8px">
+        <div class="row field"><label>Mesec</label><select id="monthSel">${MONTHS.map((m, i) => opt(i, m, i === disc.month)).join('')}</select></div>
+        <div class="row field"><label>Izhodišče</label><select id="originSel">
+          ${o.id === 'gps' ? opt('gps-current', 'Moja lokacija', true) : ''}${ORIGINS.map(x => opt(x.id, x.name, x.id === o.id)).join('')}${opt('gps', o.id === 'gps' ? 'Osveži lokacijo' : 'Uporabi mojo lokacijo')}</select></div>
+        <div class="row field"><label>Vožnja</label><select id="hoursSel">${MAX_HOURS.map(h => opt(h.v, h.name, h.v === disc.maxHours)).join('')}</select></div>
+        <div class="row field"><label>Država</label><select id="countrySel">${opt('all', 'Vse države')}${COUNTRIES.map(c => opt(c, c, c === disc.country)).join('')}</select></div>
+        <div class="row budget-filter">
+          <div class="budget-top"><span>Na osebo do</span><b id="budgetVal">${discBudget()} €</b></div>
+          <input type="range" id="budgetRange" aria-label="Na osebo do" min="${sliderMin()}" max="${sliderMax()}" step="10" value="${discBudget()}" style="--p:${sliderPct(discBudget())}">
+        </div>
+      </div>
+    </div>`;
+  $('#cancel').onclick = closeSheet;
+  $('#filReset').onclick = () => { Object.assign(disc, { month: firstUnplanned(), budget: null, maxHours: 0, country: 'all' }); refreshResults(); openFilters(); };
+  showSheet();
+}
+
+function openDests() {
+  const visited = new Set(state.trips.filter(t => t.done && t.destId).map(t => t.destId));
+  return DESTINATIONS.filter(d => !visited.has(d.id) && !route(d).local);
+}
+/* Priporočilo za mesec: v sezoni, še ne v načrtu, vsak mesec drugo */
+function pickFeatured(list, m) {
+  const planned = new Set(state.trips.map(t => t.destId).filter(Boolean));
+  const fresh = list.filter(d => inSeason(d, m) && !planned.has(d.id));
+  return fresh.length ? fresh[(m * 7) % fresh.length] : null;
+}
+const featuredFor = m => pickFeatured(openDests().filter(d => destCost(d) <= limit()).sort((a, b) => destCost(a) - destCost(b)), m);
+
 function discResults() {
   const m = disc.month;
-  const visited = new Set(state.trips.filter(t => t.done && t.destId).map(t => t.destId));
-  const planned = new Map(state.trips.map((t, i) => [t.destId, i]).filter(([id], i) => id && !state.trips[i].done));
-
-  const list = DESTINATIONS
-    .filter(d => !visited.has(d.id) && !route(d).local)
-    .filter(d => destCost(d) <= disc.budget)
+  const planned = new Map(state.trips.map((t, i) => [t.destId, i]).filter(([id, i]) => id && !state.trips[i].done));
+  const list = openDests()
+    .filter(d => destCost(d) <= discBudget())
     .filter(d => disc.type === 'all' || d.types.includes(disc.type))
     .filter(d => disc.country === 'all' || d.country === disc.country)
     .filter(d => !disc.maxHours || route(d).hours <= disc.maxHours)
     .sort((a, b) => destCost(a) - destCost(b));
-  const season = list.filter(d => inSeason(d, m));
-  const off = list.filter(d => !inSeason(d, m));
-
   if (!list.length) return `
-    <div class="empty"><div class="big">🧭</div><h3>Ni zadetkov</h3>
-    <p>Poskusi višji proračun, daljšo vožnjo ali drugo državo.</p></div>`;
+    <div class="empty"><div class="big">🧭</div><h3>Ni zadetkov</h3><p>Spremeni filtre zgoraj desno.</p></div>`;
 
-  // Priporočilo: v sezoni, še ne v načrtu, raznolikost po mesecu
-  const fresh = season.filter(d => !planned.has(d.id));
-  const featured = fresh.length ? fresh[(m * 7) % fresh.length] : null;
+  const featured = pickFeatured(list, m);
+  const season = list.filter(d => inSeason(d, m) && d !== featured);
+  const off = list.filter(d => !inSeason(d, m));
+  const showOff = disc.showOff || (!featured && !season.length);
 
   const card = d => {
     const p = planned.get(d.id);
     const prop = (state.trips[m].proposals || []).find(x => x.dest_id === d.id);
-    const im = imgAttrs(d, 'soft');
-    return `<button class="dcard" data-dest="${d.id}">
-      <div class="dcard-img ${im.cls}" ${im.attrs}>
-        <span class="dcard-emoji">${d.emoji}</span>
-        <span class="dcard-price">~${destCost(d)} €</span>
-        ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">👍 ${prop.votes.length}</span>` : ''}
-      </div>
-      <div class="dcard-body">
-        <div class="dcard-title">${esc(d.name)}</div>
-        <div class="dcard-sub">${d.flag} ${fmtHours(route(d).hours)} · ${d.nights === 1 ? '1 noč' : d.nights + ' noči'}</div>
-      </div>
+    const im = imgAttrs(d, 'strong');
+    return `<button class="dcard ${im.cls}" data-dest="${d.id}" ${im.attrs}>
+      <span class="dcard-emoji">${d.emoji}</span>
+      ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">👍 ${prop.votes.length}</span>` : ''}
+      <span class="dcard-title">${esc(d.name)}</span>
+      <span class="dcard-sub">~${destCost(d)} € · ${fmtHours(route(d).hours)}</span>
     </button>`;
   };
-
-  const rest = season.filter(d => d !== featured);
+  const f = featured && imgAttrs(featured, 'strong');
   return `
-    ${featured ? `
-      <div class="section-header">Priporočeno za ${MONTHS[m].toLowerCase()}</div>
-      <button class="feature ${imgAttrs(featured, 'strong').cls}" data-dest="${featured.id}" ${imgAttrs(featured, 'strong').attrs}>
+    ${featured ? `<button class="feature ${f.cls}" data-dest="${featured.id}" ${f.attrs}>
         <span class="feature-emoji">${featured.emoji}</span>
-        <span class="feature-eyebrow">${featured.flag} ${esc(featured.country)} · ${typeNames(featured)}</span>
+        <span class="feature-eyebrow">Priporočamo</span>
         <span class="feature-title">${esc(featured.name)}</span>
-        <span class="feature-idea">${esc(featured.ideas[0])}</span>
-        <span class="feature-foot"><b>~${destCost(featured)} €</b> na osebo · ${fmtHours(route(featured).hours)} vožnje</span>
+        <span class="feature-foot"><b>~${destCost(featured)} €</b> na osebo · ${fmtHours(route(featured).hours)}</span>
       </button>` : ''}
-    ${rest.length ? `<div class="section-header">V sezoni · ${rest.length}</div><div class="dgrid">${rest.map(card).join('')}</div>` : ''}
-    ${off.length ? `<div class="section-header">Izven najboljše sezone · ${off.length}</div><div class="dgrid dim">${off.map(card).join('')}</div>` : ''}
-    <p class="section-footer">Cene so okvirne ocene na osebo, če gre 2–4 ljudi skupaj (deljen prevoz in sobe). Čas vožnje je ocena od izhodišča ${esc(origin().name)}.${visited.size ? ` Skritih je ${visited.size} že obiskanih destinacij.` : ''}<br>Fotografije: Wikipedia / Wikimedia Commons.</p>`;
+    <div class="dgrid">${season.map(card).join('')}${showOff ? off.map(card).join('') : ''}</div>
+    ${off.length && !showOff ? `<button class="big-btn secondary" id="showOff">Pokaži še izven sezone (${off.length})</button>` : ''}
+    <p class="section-footer">Cene in časi so ocene. Foto: Wikipedia.</p>`;
 }
 
 function refreshResults() {
   const r = document.getElementById('discResults');
-  if (r) { r.innerHTML = discResults(); hydrateImages(r); }
+  if (r) { r.innerHTML = discResults(); hydrateImages(r); $('#discSummary').textContent = filterSummary(); }
 }
 
 /* ---------- Dogodki ---------- */
 document.addEventListener('click', e => {
-  const dm = e.target.closest('[data-dm]');
-  if (dm) {
-    disc.month = +dm.dataset.dm;
-    document.querySelectorAll('[data-dm]').forEach(b => b.classList.toggle('active', b === dm));
-    dm.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
-    return refreshResults();
-  }
+  if (e.target.closest('#openFilters')) return openFilters();
+  if (e.target.closest('#showOff')) { disc.showOff = true; return refreshResults(); }
   const dt = e.target.closest('[data-dt]');
   if (dt) {
     disc.type = dt.dataset.dt;
@@ -291,7 +291,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   if (e.target.id !== 'budgetRange') return;
   disc.budget = +e.target.value;
-  e.target.style.setProperty('--p', (disc.budget - 80) / 170 * 100 + '%');
+  e.target.style.setProperty('--p', sliderPct(disc.budget));
   document.getElementById('budgetVal').textContent = disc.budget + ' €';
   refreshResults();
 });
@@ -299,6 +299,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const id = e.target.id;
   if (id === 'originSel' && e.target.value !== 'gps-current') setOrigin(e.target.value);
+  else if (id === 'monthSel') { disc.month = +e.target.value; refreshResults(); }
   else if (id === 'hoursSel') { disc.maxHours = +e.target.value; refreshResults(); }
   else if (id === 'countrySel') { disc.country = e.target.value; refreshResults(); }
 });
@@ -320,7 +321,7 @@ function renderDest(id, m) {
   const w = weekendFor(m, d.nights, trip.date);
   const r = route(d);
   const total = destCost(d);
-  const pct = total / LIMIT * 100;
+  const pct = total / limit() * 100;
   const costRows = costs(d).map((c, k) => {
     const ct = CATS[k];
     return `<div class="row"><span class="icon-sq emoji" style="background:${color(ct.color)}">${ct.emoji}</span>
@@ -360,7 +361,7 @@ function renderDest(id, m) {
       <div class="section-header">Okvirni stroški na osebo</div>
       <div class="list with-icons">
         <div class="budget-box">
-          <div class="budget-top"><b>~${total} €</b><span>od ${LIMIT} €</span></div>
+          <div class="budget-top"><b>~${total} €</b><span>od ${limit()} €</span></div>
           <div class="meter"><i class="${pct > 100 ? 'over' : pct > 85 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
         </div>
         ${costRows}

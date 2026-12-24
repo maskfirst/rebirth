@@ -1,6 +1,6 @@
 /* ===== Rebirth · osnovna logika ===== */
 const YEAR = 2027;
-const LIMIT = 250; // € na osebo na vikend
+const DEFAULT_LIMIT = 250; // € na osebo na vikend, spremeni se v Proračunu
 const STORE_KEY = 'rebirth-v1';
 
 const MONTHS = ['Januar', 'Februar', 'Marec', 'April', 'Maj', 'Junij', 'Julij', 'Avgust', 'September', 'Oktober', 'November', 'December'];
@@ -27,6 +27,7 @@ const state = load();
 // V skupini so state.trips podatki skupine; osebni načrt počaka v soloTrips.
 let soloTrips = null;
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify({ ...state, trips: soloTrips || state.trips }));
+const limit = () => (inGroup() ? cloud.data.group.limit : state.limit) || DEFAULT_LIMIT;
 const savePlan = () => { save(); planChanged(); }; // osebni načrt gre tudi v profil
 
 /* ---------- Pomočniki ---------- */
@@ -41,16 +42,34 @@ const color = v => `var(${v})`;
 const CHEV = '<svg class="chev" viewBox="0 0 8 14"><path d="M1 1l6 6-6 6"/></svg>';
 const CHECK = '<span class="check"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 2.5L10 3"/></svg></span>';
 
-/* ---------- Tabi ---------- */
-const TITLES = { year: 'Leto ' + YEAR, discover: 'Odkrij', chat: 'Klepet', budget: 'Proračun', stories: 'Zgodbe' };
-let tab = 'year';
+/* ---------- Navigacija ----------
+   Trije zavihki; Vikendi, Proračun in Zgodbe so podstrani Domov (delujeta tudi gumb in poteg nazaj). */
+const TITLES = { home: 'Leto ' + YEAR, discover: 'Odkrij', chat: 'Skupina', year: 'Moji vikendi', budget: 'Proračun', stories: 'Zgodbe' };
+const SUBS = ['year', 'budget', 'stories'];
+let tab = 'home', popTarget = null;
+
+function show(t) { tab = t; window.scrollTo(0, 0); render(); }
+function go(t) {
+  const from = SUBS.includes(tab), to = SUBS.includes(t);
+  if (from && !to) { popTarget = t; history.back(); return; }
+  if (!from && to) history.pushState({ sub: true }, '');
+  show(t);
+}
+window.addEventListener('popstate', () => {
+  const t = popTarget || 'home';
+  popTarget = null;
+  if (!SUBS.includes(tab)) return;
+  if ($('#sheet').classList.contains('open')) closeSheet();
+  show(t);
+});
 
 function render() {
   const v = $('#view');
   v.style.animation = 'none'; v.offsetHeight; v.style.animation = '';
-  v.innerHTML = ({ year: viewYear, discover: viewDiscover, chat: viewChat, budget: viewBudget, stories: viewStories })[tab]();
+  v.innerHTML = ({ home: viewHome, year: viewYear, discover: viewDiscover, chat: viewChat, budget: viewBudget, stories: viewStories })[tab]();
   $('#navTitle').textContent = tab === 'chat' && inGroup() ? cloud.data.group.name : TITLES[tab];
-  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  const active = SUBS.includes(tab) ? 'home' : tab;
+  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === active));
   document.body.classList.toggle('chat-mode', tab === 'chat' && inGroup());
   hydrateImages(v);
   if (tab === 'chat') afterChatRender();
@@ -58,122 +77,202 @@ function render() {
 }
 
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => {
-  if (tab === b.dataset.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  tab = b.dataset.tab; window.scrollTo(0, 0); render();
+  if (tab === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  go(b.dataset.tab);
 }));
 
 window.addEventListener('scroll', () => $('#navbar').classList.toggle('scrolled', window.scrollY > 36), { passive: true });
 
-/* ---------- Pogled: Leto ---------- */
-function viewYear() {
-  const done = state.trips.filter(t => t.done).length;
-  const spent = state.trips.filter(t => t.done).reduce((a, t) => a + perPerson(t), 0);
-  const avg = done ? spent / done : 0;
-  const C = 2 * Math.PI * 50;
-  const offset = C * (1 - done / 12);
-  const next = state.trips.findIndex(t => !t.done);
+/* ---------- Pogled: Domov ---------- */
+const nextIdx = () => { const i = state.trips.findIndex(t => t.dest && !t.done); return i >= 0 ? i : Math.max(0, state.trips.findIndex(t => !t.done)); };
+const plural = (n, a, b, c, d) => `${n} ${n === 1 ? a : n === 2 ? b : n === 3 || n === 4 ? c : d}`;
+const spentAll = () => state.trips.reduce((a, t) => a + perPerson(t), 0);
+const backBtn = '<button class="back" data-back><svg viewBox="0 0 12 20"><path d="M10 2L2 10l8 8"/></svg>Domov</button>';
 
-  const rows = state.trips.map((t, i) => {
-    let trail;
-    if (t.done) trail = CHECK;
-    else if (t.dest) trail = `<span>${esc(fmtDate(t.date) || 'Načrtovano')}</span>${CHEV}`;
-    else trail = `<span class="pill ${i === next ? 'blue' : ''}">Načrtuj</span>`;
-    const props = (t.proposals || []).length;
-    const sub = t.dest ? esc(t.dest) + (t.expenses.length ? ' · ' + eur0(perPerson(t)) + '/os.' : '')
-      : props ? `👍 ${props} ${props === 1 ? 'predlog' : props === 2 ? 'predloga' : props < 5 ? 'predlogi' : 'predlogov'} · vodi ${esc(t.proposals[0].dest_name)}`
-      : 'Še ni destinacije';
-    return `<button class="row" data-open="${i}">
-      <span class="icon-sq" style="background:${color(MONTH_COLORS[i])}">${MONTHS[i].slice(0, 3)}</span>
-      <span class="row-main"><div class="row-title">${MONTHS[i]}</div><div class="row-sub">${sub}</div></span>
-      <span class="row-trail">${trail}</span>
+function heroHTML() {
+  if (state.trips.every(t => t.done)) return `
+    <button class="feature" data-go="stories" style="background:linear-gradient(135deg, var(--pink), var(--orange))">
+      <span class="feature-eyebrow">12 od 12</span><span class="feature-title">Leto popolnih zgodb 🎉</span></button>`;
+  const i = nextIdx(), t = state.trips[i], prop = !t.dest && (t.proposals || [])[0];
+  const d = t.dest ? destById(t.destId) : prop ? destById(prop.dest_id) : featuredFor(i);
+  const name = t.dest || (prop ? prop.dest_name : d ? d.name : 'Izberi destinacijo');
+  const eyebrow = t.dest ? `Naslednji vikend · ${fmtDate(t.date) || MONTHS[i]}`
+    : prop ? `👍 ${plural(t.proposals.length, 'predlog', 'predloga', 'predlogi', 'predlogov')} · ${MONTHS[i]}` : `Predlog · ${MONTHS[i]}`;
+  const foot = t.expenses.length ? `<b>${eur0(perPerson(t))}</b> na osebo` : d ? `<b>~${destCost(d)} €</b> na osebo` : '';
+  const im = d ? imgAttrs(d, 'strong') : { cls: 'no-img', attrs: 'style="background:linear-gradient(135deg, var(--indigo), var(--blue))"' };
+  const act = t.dest || prop || !d ? `data-open="${i}"` : `data-suggest="${d.id}" data-month="${i}"`;
+  return `<button class="feature ${im.cls}" ${act} ${im.attrs}>
+      ${d ? `<span class="feature-emoji">${d.emoji}</span>` : ''}
+      <span class="feature-eyebrow">${esc(eyebrow)}</span>
+      <span class="feature-title">${esc(name)}</span>
+      ${foot ? `<span class="feature-foot">${foot}</span>` : ''}
     </button>`;
-  }).join('');
+}
 
+function ringHTML(done) {
+  const C = 2 * Math.PI * 50;
+  return `<span class="ring"><svg viewBox="0 0 120 120">
+      <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF2D55"/><stop offset="1" stop-color="#FF9500"/></linearGradient></defs>
+      <circle class="track" cx="60" cy="60" r="50"/>
+      ${done ? `<circle class="prog" cx="60" cy="60" r="50" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - done / 12)}"/>` : ''}
+    </svg></span>`;
+}
+
+function viewHome() {
+  const done = state.trips.filter(t => t.done).length;
+  const left = limit() * 12 - spentAll();
+  const stories = state.trips.reduce((a, t) => a + (inGroup() ? (t.stories || []).length : (t.story || '').trim() ? 1 : 0), 0);
+  const ico = (c, path) => `<span class="tile-ico" style="background:${color(c)}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
   return `
     <div class="title-row"><h1 class="large-title">Leto ${YEAR}</h1>${profileBtnHTML()}</div>
-    <p class="subtitle">En vikend na mesec. Nova destinacija. Nova zgodba.</p>
+    ${heroHTML()}
+    <div class="tiles">
+      <button class="tile" data-go="year">${ringHTML(done)}
+        <span class="tile-text"><b>${done} od 12</b><small>Moji vikendi</small></span></button>
+      <button class="tile" data-go="budget">${ico('--green', '<path d="M3 7h15a3 3 0 013 3v7a3 3 0 01-3 3H6a3 3 0 01-3-3zM3 7a3 3 0 013-3h10M16.5 13.5h.01"/>')}
+        <span class="tile-text"><b class="${left < 0 ? 'neg' : ''}">${eur0(left)}</b><small>Še na voljo</small></span></button>
+      <button class="tile" data-go="stories">${ico('--orange', '<path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/>')}
+        <span class="tile-text"><b>${stories}</b><small>${stories === 1 ? 'Zgodba' : stories === 2 ? 'Zgodbi' : stories === 3 || stories === 4 ? 'Zgodbe' : 'Zgodb'}</small></span></button>
+      <button class="tile" data-expense>${ico('--blue', '<path d="M12 5v14M5 12h14"/>')}
+        <span class="tile-text"><b>Strošek</b><small>Dodaj nov</small></span></button>
+    </div>`;
+}
 
-    <div class="card hero">
-      <div class="ring">
-        <svg viewBox="0 0 120 120">
-          <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#FF2D55"/><stop offset="1" stop-color="#FF9500"/></linearGradient></defs>
-          <circle class="track" cx="60" cy="60" r="50"/>
-          <circle class="prog" cx="60" cy="60" r="50" stroke-dasharray="${C}" stroke-dashoffset="${offset}"/>
-        </svg>
-        <div class="ring-label"><b>${done}</b><small>od 12</small></div>
-      </div>
-      <div class="hero-text">
-        <h3>${done === 0 ? 'Začni svojo prvo zgodbo' : done === 12 ? 'Leto popolnih zgodb 🎉' : `Še ${12 - done} vikendov`}</h3>
-        <p>${done === 0 ? 'Izberi mesec in načrtuj prvi vikend.' : 'Vsak vikend je nova zgodba.'}</p>
-        <div class="hero-stats">
-          <div><b>${eur0(spent)}</b>porabljeno</div>
-          <div><b>${eur0(avg)}</b>na vikend</div>
-        </div>
-      </div>
-    </div>
-
-    ${groupRowHTML()}
-
-    <div class="section-header">Vikendi</div>
-    <div class="list with-icons">${rows}</div>
-    <p class="section-footer">Proračun: do ${LIMIT} € na osebo za 1–3 dni.</p>`;
+/* ---------- Pogled: Moji vikendi (12 kvadratkov) ---------- */
+function viewYear() {
+  const tiles = state.trips.map((t, i) => {
+    const d = t.dest && destById(t.destId);
+    const im = d ? imgAttrs(d, 'strong') : { cls: '', attrs: '' };
+    const props = (t.proposals || []).length;
+    return `<button class="month ${t.dest ? 'set' : ''} ${im.cls}" data-open="${i}" ${im.attrs}>
+      <span class="month-name">${MONTHS[i].slice(0, 3)}</span>
+      ${t.done ? CHECK : ''}
+      <span class="month-dest">${t.dest ? esc(t.dest) : props ? `👍 ${props}` : '+'}</span>
+    </button>`;
+  }).join('');
+  return `${backBtn}<h1 class="large-title">Moji vikendi</h1>
+    <div class="months">${tiles}</div>`;
 }
 
 /* ---------- Pogled: Proračun ---------- */
 function viewBudget() {
-  const trips = state.trips;
-  const spent = trips.reduce((a, t) => a + perPerson(t), 0);
-  const withCost = trips.filter(t => t.expenses.length);
-  const avg = withCost.length ? spent / withCost.length : 0;
-  const yearBudget = LIMIT * 12;
-  const max = Math.max(LIMIT * 1.25, ...trips.map(perPerson));
-
-  const bars = trips.map(t => {
-    const pp = perPerson(t);
-    const h = pp ? Math.max(2, pp / max * 100) : 2;
-    return `<div class="bar-col"><div class="bar ${!pp ? 'none' : pp > LIMIT ? 'over' : ''}" style="height:${h}%"></div></div>`;
+  const trips = state.trips, L = limit(), year = L * 12;
+  const spent = spentAll(), left = year - spent;
+  const max = Math.max(L * 1.25, ...trips.map(perPerson));
+  const bars = trips.map((t, i) => {
+    const pp = perPerson(t), h = pp ? Math.max(2, pp / max * 100) : 2;
+    return `<button class="bar-col" data-open="${i}" aria-label="${MONTHS[i]}: ${eur0(pp)}"><span class="bar ${!pp ? 'none' : pp > L ? 'over' : ''}" style="height:${h}%"></span></button>`;
   }).join('');
-  const labels = MONTHS.map(m => `<span>${m[0]}</span>`).join('');
-
-  const byCat = CATS.map(c => ({
-    ...c,
-    sum: trips.reduce((a, t) => a + t.expenses.filter(e => e.cat === c.id).reduce((s, e) => s + (+e.amount || 0), 0) / Math.max(1, t.people), 0),
-  }));
-  const catRows = byCat.map(c => `<div class="row">
-      <span class="icon-sq emoji" style="background:${color(c.color)}">${c.emoji}</span>
-      <span class="row-main"><div class="row-title">${c.name}</div></span>
-      <span class="row-trail">${eur(c.sum)}</span></div>`).join('');
-
-  const left = yearBudget - spent;
-  return `
-    <h1 class="large-title">Proračun</h1>
-    <p class="subtitle">Vsi zneski so na osebo.</p>
-
-    <div class="stats">
-      <div class="stat"><small>Porabljeno</small><b>${eur0(spent)}</b></div>
-      <div class="stat"><small>Povprečje / vikend</small><b>${eur0(avg)}</b></div>
-      <div class="stat wide">
-        <small>Letni okvir ${eur0(yearBudget)}</small>
-        <b style="color:${left < 0 ? 'var(--red)' : 'var(--green)'}">${left < 0 ? 'Čez za ' + eur0(-left) : 'Ostane ' + eur0(left)}</b>
-        <div class="meter" style="margin-top:10px"><i class="${spent > yearBudget ? 'over' : spent > yearBudget * .85 ? 'warn' : ''}" style="width:${Math.min(100, spent / yearBudget * 100)}%"></i></div>
-      </div>
+  const cats = CATS.map(c => ({ ...c, sum: trips.reduce((a, t) => a + t.expenses.filter(e => e.cat === c.id).reduce((s, e) => s + (+e.amount || 0), 0) / Math.max(1, t.people), 0) }))
+    .filter(c => c.sum > 0).sort((a, b) => b.sum - a.sum);
+  return `${backBtn}<h1 class="large-title">Proračun</h1>
+    <div class="card money">
+      <small>${left < 0 ? 'Čez proračun' : 'Še na voljo'} · na osebo</small>
+      <b class="money-big ${left < 0 ? 'neg' : ''}">${eur0(Math.abs(left))}</b>
+      <div class="meter"><i class="${spent > year ? 'over' : spent > year * .85 ? 'warn' : ''}" style="width:${Math.min(100, spent / year * 100)}%"></i></div>
+      <div class="money-row"><span>Porabljeno ${eur0(spent)}</span><span>od ${eur0(year)}</span></div>
     </div>
-
+    <div class="actions">
+      <button class="big-btn" data-expense>Dodaj strošek</button>
+      <button class="big-btn secondary" id="editLimit">Spremeni proračun</button>
+    </div>
     <div class="section-header">Po mesecih</div>
     <div class="card chart">
-      <div class="bars">
-        <div class="limit" style="bottom:${LIMIT / max * 100}%"><span>${LIMIT} €</span></div>
-        ${bars}
-      </div>
-      <div class="bar-labels">${labels}</div>
+      <div class="bars"><div class="limit" style="bottom:${L / max * 100}%"><span>${L} €</span></div>${bars}</div>
+      <div class="bar-labels">${MONTHS.map(m => `<span>${m[0]}</span>`).join('')}</div>
     </div>
-
     ${inGroup() ? settlementHTML() : ''}
-
-    <div class="section-header">Po kategorijah</div>
-    <div class="list with-icons">${catRows}</div>`;
+    ${cats.length ? `<div class="section-header">Po kategorijah</div><div class="list with-icons">${cats.map(c => `<div class="row">
+      <span class="icon-sq emoji" style="background:${color(c.color)}">${c.emoji}</span>
+      <span class="row-main">${c.name}</span><span class="row-trail">${eur(c.sum)}</span></div>`).join('')}</div>` : ''}`;
 }
+
+function showSheet() {
+  const sh = $('#sheet');
+  sh.querySelector('.sheet-body').scrollTop = 0;
+  $('#backdrop').classList.add('open');
+  sh.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function openLimitSheet() {
+  let v = limit();
+  $('#sheet').innerHTML = `<div class="grabber"></div>
+    <div class="sheet-nav"><button class="btn-l" id="cancel">Prekliči</button><h2>Proračun</h2><button class="btn-r" id="limSave">Shrani</button></div>
+    <div class="sheet-body">
+      <div class="amount"><input id="limVal" type="number" inputmode="numeric" min="10" max="5000" aria-label="Proračun na vikend" value="${v}"><span>€</span></div>
+      <p class="amount-note">na osebo za en vikend</p>
+      <div class="chips center">${[150, 200, 250, 300, 400].map(x => `<button class="chip" data-lim="${x}">${x} €</button>`).join('')}</div>
+      <p class="amount-note" id="limYear"></p>
+      ${inGroup() ? '<p class="amount-note">Velja za vso skupino.</p>' : ''}
+    </div>`;
+  const draw = () => {
+    v = Math.round(+$('#limVal').value);
+    $('#limYear').textContent = v >= 10 && v <= 5000 ? `${eur0(v * 12)} na leto` : 'Vpiši znesek med 10 in 5000 €.';
+    document.querySelectorAll('[data-lim]').forEach(b => b.classList.toggle('active', +b.dataset.lim === v));
+  };
+  draw();
+  $('#limVal').oninput = draw;
+  document.querySelectorAll('[data-lim]').forEach(b => b.onclick = () => { $('#limVal').value = b.dataset.lim; draw(); });
+  $('#cancel').onclick = closeSheet;
+  $('#limSave').onclick = async () => {
+    if (!(v >= 10 && v <= 5000)) return $('#limVal').focus();
+    const btn = $('#limSave'); btn.disabled = true;
+    try {
+      if (inGroup()) { await rpc('group_set_limit', { p_token: cloud.token, p_limit: v }); await refreshGroup(); }
+      else { await rpc('profile_set_limit', { p_profile: profile.code, p_limit: v }); state.limit = v; save(); }
+      disc.budget = null;
+      closeSheet(); render(); toast('Proračun shranjen');
+    } catch (e) { toast(errText(e)); btn.disabled = false; }
+  };
+  showSheet();
+}
+
+function openExpenseSheet() {
+  let c = CATS[0].id;
+  const m0 = nextIdx();
+  $('#sheet').innerHTML = `<div class="grabber"></div>
+    <div class="sheet-nav"><button class="btn-l" id="cancel">Prekliči</button><h2>Nov strošek</h2><button class="btn-r" id="expSave">Dodaj</button></div>
+    <div class="sheet-body">
+      <div class="amount"><input id="expAmt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" aria-label="Znesek"><span>€</span></div>
+      <p class="amount-note" id="expNote"></p>
+      <div class="chips wrap">${CATS.map(x => `<button class="chip ${x.id === c ? 'active' : ''}" data-cat="${x.id}">${x.emoji} ${x.name}</button>`).join('')}</div>
+      <div class="list">
+        <div class="row field"><label>Vikend</label><select id="expMonth">${MONTHS.map((n, i) => `<option value="${i}" ${i === m0 ? 'selected' : ''}>${n}${state.trips[i].dest ? ' · ' + esc(state.trips[i].dest) : ''}</option>`).join('')}</select></div>
+        ${inGroup() ? `<div class="row field"><label>Plačal</label><select id="expPayer">${members().map(m => `<option value="${m.id}" ${m.id === myId() ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>` : ''}
+      </div>
+    </div>`;
+  const note = () => { const n = state.trips[+$('#expMonth').value].people; $('#expNote').textContent = n > 1 ? `skupni znesek, deli se na ${n}` : ''; };
+  note();
+  $('#expMonth').onchange = note;
+  document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
+    c = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('active', x === b));
+  });
+  $('#cancel').onclick = closeSheet;
+  $('#expSave').onclick = async () => {
+    const amount = Math.round(parseFloat($('#expAmt').value) * 100) / 100, m = +$('#expMonth').value;
+    if (!(amount > 0 && amount < 100000)) return $('#expAmt').focus();
+    const btn = $('#expSave'); btn.disabled = true;
+    try {
+      if (inGroup()) {
+        await rpc('add_expense', { p_token: cloud.token, p_month: m, p_cat: c, p_amount: amount, p_note: '', p_paid_by: $('#expPayer').value });
+        await refreshGroup();
+      } else { state.trips[m].expenses.push({ cat: c, amount, note: '' }); savePlan(); }
+      closeSheet(); render(); toast('Strošek dodan');
+    } catch (e) { toast(errText(e)); btn.disabled = false; }
+  };
+  showSheet();
+  $('#expAmt').focus({ preventScroll: true });
+}
+
+document.addEventListener('click', e => {
+  const t = s => e.target.closest(s);
+  if (t('[data-go]')) go(t('[data-go]').dataset.go);
+  else if (t('[data-back]')) history.back();
+  else if (t('[data-expense]')) openExpenseSheet();
+  else if (t('#editLimit')) openLimitSheet();
+  else if (t('[data-suggest]')) openDest(t('[data-suggest]').dataset.suggest, +t('[data-suggest]').dataset.month);
+});
 
 /* ---------- Pogled: Zgodbe ---------- */
 function viewStories() {
@@ -181,7 +280,7 @@ function viewStories() {
     ? (t.stories || []).map(s => ({ t, i, text: s.text, author: memberById(s.memberId) }))
     : (t.story || '').trim() ? [{ t, i, text: t.story, author: null }] : []);
   if (!items.length) return `
-    <h1 class="large-title">Zgodbe</h1>
+    ${backBtn}<h1 class="large-title">Zgodbe</h1>
     <div class="empty">
       <div class="big">📖</div>
       <h3>Še ni zgodb</h3>
@@ -202,7 +301,7 @@ function viewStories() {
   }).join('');
 
   return `
-    <h1 class="large-title">Zgodbe</h1>
+    ${backBtn}<h1 class="large-title">Zgodbe</h1>
     <p class="subtitle">${items.length} ${items.length === 1 ? 'zgodba' : items.length === 2 ? 'zgodbi' : items.length < 5 ? 'zgodbe' : 'zgodb'} letos</p>
     ${cards}`;
 }
@@ -274,7 +373,7 @@ function openSheet(i) {
   };
   $('#fDate').oninput = e => { draft.date = e.target.value; refreshRes(); };
   if ($('#goDiscover')) $('#goDiscover').onclick = () => {
-    const m = draftIdx; closeSheet(); disc.month = m; tab = 'discover'; window.scrollTo(0, 0); render();
+    const m = draftIdx; closeSheet(); disc.month = m; go('discover');
   };
   $('#fStory').oninput = e => draft.story = e.target.value;
   $('#fDone').onchange = e => draft.done = e.target.checked;
@@ -304,7 +403,7 @@ function openSheet(i) {
 
 function renderBudgetBox() {
   const pp = perPerson(draft);
-  const pct = pp / LIMIT * 100;
+  const pct = pp / limit() * 100;
   const rows = draft.expenses.map((e, k) => {
     const c = cat(e.cat);
     return `<div class="row" style="--inset:60px">
@@ -319,7 +418,7 @@ function renderBudgetBox() {
 
   $('#budgetBox').innerHTML = `
     <div class="budget-box">
-      <div class="budget-top"><b>${eur(pp)}</b><span>od ${LIMIT} € na osebo</span></div>
+      <div class="budget-top"><b>${eur(pp)}</b><span>od ${limit()} € na osebo</span></div>
       <div class="meter"><i class="${pct > 100 ? 'over' : pct > 85 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
       ${draft.people > 1 ? `<div class="section-footer" style="margin:8px 0 0">Skupaj ${eur(total(draft))} · ${draft.people} osebe</div>` : ''}
     </div>
@@ -365,3 +464,6 @@ startApp();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+// iOS upošteva "user-scalable=no" le deloma, zato povečavo s prsti ustavimo tudi tukaj
+['gesturestart', 'gesturechange'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));

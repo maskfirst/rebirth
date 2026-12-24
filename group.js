@@ -113,7 +113,7 @@ async function enterGroup(res, migrate) {
   persistCloud();
   if (migrate) await uploadSolo();
   const ok = await refreshGroup();
-  if (ok) { closeSheet(); tab = 'year'; render(); toast('Dobrodošel v skupini'); }
+  if (ok) { closeSheet(); go('chat'); toast('Dobrodošel v skupini'); }
 }
 
 /* Prenos obstoječega osebnega načrta v novo skupino */
@@ -183,7 +183,7 @@ function bindProposals() {
     toast('Izbrano. Pritisni Shrani.');
   });
   const gp = document.getElementById('goPropose');
-  if (gp) gp.onclick = () => { const m = draftIdx; closeSheet(); disc.month = m; tab = 'discover'; window.scrollTo(0, 0); render(); };
+  if (gp) gp.onclick = () => { const m = draftIdx; closeSheet(); disc.month = m; go('discover'); };
 }
 
 async function proposeDest(d, m) {
@@ -239,27 +239,6 @@ function settlementHTML() {
     <p class="section-footer">Stroški se delijo enako med vse člane skupine.</p>
     <div class="section-header">Kdo je plačal</div>
     <div class="list settle">${paidRows}</div>`;
-}
-
-/* ---------- Vrstica skupine na zavihku Leto ---------- */
-function groupRowHTML() {
-  if (!inGroup()) return `
-    <div class="list with-icons group-row">
-      <button class="row" id="openGroup">
-        <span class="icon-sq emoji" style="background:var(--indigo)">👥</span>
-        <span class="row-main"><div class="row-title">Skupina s prijatelji</div><div class="row-sub">Načrtujte leto skupaj, glasujte, delite stroške</div></span>
-        <span class="row-trail"><span class="pill blue">Začni</span></span>
-      </button>
-    </div>`;
-  const g = cloud.data.group;
-  return `
-    <div class="list group-row">
-      <button class="row" id="openGroup">
-        <span class="avs lg">${members().slice(0, 5).map(m => avatar(m)).join('')}</span>
-        <span class="row-main"><div class="row-title">${esc(g.name)}</div><div class="row-sub">${members().length} ${members().length === 1 ? 'član' : members().length === 2 ? 'člana' : members().length < 5 ? 'člani' : 'članov'} · koda ${esc(g.code)}</div></span>
-        <span class="row-trail">${CHEV}</span>
-      </button>
-    </div>`;
 }
 
 document.addEventListener('click', e => { if (e.target.closest('#openGroup')) openGroupSheet(); });
@@ -347,7 +326,10 @@ function renderGroupSheet(prefillCode = '') {
         const name = $('#gName').value.trim();
         if (!name) { btn.disabled = false; btn.textContent = 'Ustvari skupino'; return $('#gName').focus(); }
         const migrate = !!($('#gMigrate') && $('#gMigrate').checked);
-        await enterGroup(await rpc('group_create', { p_profile: profile.code, p_group_name: name }), migrate);
+        const lim = limit();
+        const res = await rpc('group_create', { p_profile: profile.code, p_group_name: name });
+        if (lim !== DEFAULT_LIMIT) await rpc('group_set_limit', { p_token: res.token, p_limit: lim }).catch(() => {}); // skupina začne z mojim proračunom
+        await enterGroup(res, migrate);
       } else {
         const code = $('#gCode').value.trim().toUpperCase();
         if (code.length !== 6) { btn.disabled = false; btn.textContent = 'Pridruži se'; return $('#gCode').focus(); }

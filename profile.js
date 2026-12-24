@@ -38,6 +38,7 @@ async function pushPlan() {
 /* Podatki profila s strežnika: ime, osebni načrt in skupina */
 async function applyProfile(p) {
   profile.name = p.name;
+  if (p.limit && p.limit !== state.limit) { state.limit = p.limit; save(); }
   if (Array.isArray(p.plan) && p.plan.length === 12 && !profile.dirty) setPersonalTrips(p.plan);
   else if (profile.dirty || planUsed(personalTrips())) { profile.dirty = true; pushPlan().catch(() => {}); }
   persistProfile();
@@ -50,9 +51,9 @@ async function syncProfile() {
   try {
     const p = await rpc('profile_get', { p_profile: code });
     if (code !== profile.code) return;
-    const before = JSON.stringify([profile.name, state.trips]);
+    const before = JSON.stringify([profile.name, state.trips, limit()]);
     await applyProfile(p);
-    if (tab !== 'chat' && before !== JSON.stringify([profile.name, state.trips])) render();
+    if (tab !== 'chat' && before !== JSON.stringify([profile.name, state.trips, limit()])) render();
   } catch (e) {
     if (e.message === 'invalid_profile' && code === profile.code) {
       profile.code = null; localStorage.removeItem(PROFILE_KEY);
@@ -134,7 +135,7 @@ function showAuth(mode) {
 function enterApp() {
   document.body.classList.remove('auth-mode');
   $('#auth').innerHTML = '';
-  tab = 'year';
+  tab = 'home';
   window.scrollTo(0, 0);
   render();
   fetchMessages();

@@ -42,14 +42,15 @@ function updateChatBadge() {
 /* ---------- Pogled ---------- */
 function viewChat() {
   if (!inGroup()) return `
-    <h1 class="large-title">Klepet</h1>
-    <div class="empty"><div class="big">💬</div><h3>Klepet je za skupine</h3>
-      <p>Ustvari skupino ali se pridruži prijateljem, pa se lahko dogovarjate kar tukaj.</p>
-      <button class="big-btn" style="margin-top:20px" id="openGroupFromChat">Skupina s prijatelji</button></div>`;
+    <h1 class="large-title">Skupina</h1>
+    <div class="empty"><div class="big">👥</div><h3>Potujte skupaj</h3>
+      <p>Skupen načrt, glasovanje, stroški in klepet.</p>
+      <button class="big-btn" style="margin-top:20px" data-group="create">Ustvari skupino</button>
+      <button class="big-btn secondary" data-group="join">Imam kodo</button></div>`;
   resetChatIfGroupChanged();
   return `
-    <h1 class="large-title">Klepet</h1>
-    <p class="subtitle">${esc(cloud.data.group.name)} · ${members().map(m => esc(memberName(m.id))).join(', ')}</p>
+    <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span>
+      <span class="avs">${members().slice(0, 4).map(m => avatar(m)).join('')}</span>${CHEV}</button>
     <div id="chatList" class="chat-list"></div>
     <div class="composer" id="composer">
       <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Sporočilo"></textarea>
@@ -104,8 +105,7 @@ function drawMessages() {
 
 /* Po render() na zavihku Klepet */
 function afterChatRender() {
-  const go = document.getElementById('openGroupFromChat');
-  if (go) go.onclick = () => openGroupSheet();
+  document.querySelectorAll('[data-group]').forEach(b => b.onclick = () => openGroupSheet(b.dataset.group));
   if (!inGroup()) return;
   drawMessages.forceScroll = true;
   drawMessages();
