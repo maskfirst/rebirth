@@ -1,9 +1,9 @@
 // Preprost offline cache za Rebirth.
 // OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
-const VERSION = 7;
+const VERSION = 8;
 const CACHE = 'rebirth-v' + VERSION;
 const FILES = ['./', './index.html', './manifest.json', './icon.svg',
-  ...['styles.css', 'destinations.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
+  ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));

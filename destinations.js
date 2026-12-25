@@ -145,8 +145,6 @@ const MAX_HOURS = [
   { v: 6, name: 'Do 6 h' },
 ];
 
-const COUNTRIES = ['Slovenija', 'Italija', 'Avstrija', 'Hrvaška', 'Madžarska', 'Slovaška', 'Nemčija', 'BiH', 'Srbija'];
-
 const TYPES = [
   { id: 'all', name: 'Vse' },
   { id: 'mesto', name: 'Mesto' },

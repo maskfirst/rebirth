@@ -96,7 +96,7 @@ function heroHTML() {
   const i = nextIdx(), t = state.trips[i], prop = !t.dest && (t.proposals || [])[0];
   const d = t.dest ? destById(t.destId) : prop ? destById(prop.dest_id) : featuredFor(i);
   const name = t.dest || (prop ? prop.dest_name : d ? d.name : 'Izberi destinacijo');
-  const eyebrow = t.dest ? `Naslednji vikend · ${fmtDate(t.date) || MONTHS[i]}`
+  const eyebrow = t.dest ? `Naslednja pot · ${fmtDate(t.date) || MONTHS[i]}`
     : prop ? `👍 ${plural(t.proposals.length, 'predlog', 'predloga', 'predlogi', 'predlogov')} · ${MONTHS[i]}` : `Predlog · ${MONTHS[i]}`;
   const foot = t.expenses.length ? `<b>${eur0(perPerson(t))}</b> na osebo` : d ? `<b>~${destCost(d)} €</b> na osebo` : '';
   const im = d ? imgAttrs(d, 'strong') : { cls: 'no-img', attrs: 'style="background:linear-gradient(135deg, var(--indigo), var(--blue))"' };

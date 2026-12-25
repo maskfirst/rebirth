@@ -1,5 +1,6 @@
 /* ===== Rebirth · Odkrij (priporočila destinacij) ===== */
-const disc = { month: null, budget: null /* = proračun */, type: 'all', maxHours: 0, country: 'all', showOff: false };
+const REGIONS = [{ id: 'near', name: 'Blizu' }, { id: 'europe', name: 'Evropa' }, { id: 'world', name: 'Svet' }];
+const disc = { region: 'near', month: null, budget: null /* blizu = proračun, drugje brez omejitve */, type: 'all', maxHours: 0, country: 'all', showOff: false };
 
 const destById = id => DESTINATIONS.find(d => d.id === id);
 const inSeason = (d, m) => !d.months || d.months.includes(m + 1);
@@ -27,6 +28,8 @@ function km(lat1, lng1, lat2, lng2) {
 function route(d) {
   const o = origin(), lj = ORIGINS[0];
   const dist = km(o.lat, o.lng, d.lat, d.lng);
+  // Polet: ocena samega leta (brez prestopov); cena ni odvisna od izhodišča v Sloveniji
+  if (d.flight) return { dist, local: false, hours: dist / 800 + 0.5, travel: d.cost[0] };
   const ratio = dist / km(lj.lat, lj.lng, d.lat, d.lng);
   // Pri kratkih razdaljah samo razmerje podceni čas (ceste, mesta), zato vzamemo
   // tudi preprosto oceno: ovinkasta pot pri ~75 km/h + 15 min.
@@ -39,6 +42,7 @@ function route(d) {
   };
 }
 const costs = d => [route(d).travel, d.cost[1], d.cost[2], d.cost[3]];
+const wayText = d => `${d.flight ? '✈︎ ' : ''}${fmtHours(route(d).hours)}`;
 const destCost = d => costs(d).reduce((a, b) => a + b, 0);
 
 function setOrigin(value) {
@@ -59,28 +63,8 @@ function setOrigin(value) {
 }
 
 /* ---------- Slike (Wikipedia / Wikimedia Commons) ---------- */
-const IMG_KEY = 'rebirth-img-v2'; // ob menjavi slik v WIKI povečaj številko
-try { localStorage.removeItem('rebirth-img-v1'); } catch (e) { /* prazno */ }
-const imgCache = (() => { try { return JSON.parse(localStorage.getItem(IMG_KEY)) || {}; } catch (e) { return {}; } })();
-const imgPending = {};
-
-function imageFor(d) {
-  if (d.id in imgCache) return Promise.resolve(imgCache[d.id]);
-  if (imgPending[d.id]) return imgPending[d.id];
-  return imgPending[d.id] = fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(d.wiki)}`)
-    .then(r => r.ok ? r.json() : null)
-    .then(j => {
-      const o = j && j.originalimage, t = j && j.thumbnail;
-      let url = null;
-      if (o && o.width > 960 && t) url = t.source.replace(/\/\d+px-/, '/960px-');
-      else if (o) url = o.source;
-      imgCache[d.id] = url;
-      localStorage.setItem(IMG_KEY, JSON.stringify(imgCache));
-      return url;
-    })
-    .catch(() => null) // brez povezave: ostane barvna kartica, poskusimo spet naslednjič
-    .finally(() => { delete imgPending[d.id]; });
-}
+try { ['rebirth-img-v1', 'rebirth-img-v2'].forEach(k => localStorage.removeItem(k)); } catch (e) { /* prazno */ }
+const imgLoaded = {}; // slike, ki so v tej seji že naložene
 
 const SHADE = {
   strong: 'linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.05) 65%)',
@@ -88,39 +72,43 @@ const SHADE = {
   none: 'linear-gradient(transparent, transparent)',
 };
 
-/* Atributi za element s sliko: če je naslov slike že znan, jo prikažemo takoj
-   (brskalnik jo ima v predpomnilniku), sicer "nalagam" brez emojija.
-   Emoji se pokaže samo, če slike ni (no-img). */
+/* Atributi za element s sliko: že naloženo prikažemo takoj, sicer "nalagam" brez emojija.
+   Emoji se pokaže samo, če slike ni mogoče naložiti (no-img). */
 function imgAttrs(d, shade = 'soft') {
-  const known = d.id in imgCache, url = imgCache[d.id];
-  const state = known ? (url ? 'has-img' : 'no-img') : 'img-loading';
-  const bg = url ? `${SHADE[shade]}, url(&quot;${url}&quot;), ${gradient(d)}` : gradient(d);
-  return { cls: state, attrs: `data-img="${d.id}" data-shade="${shade}" style="background:${bg}"` };
+  const ok = imgLoaded[d.id];
+  const bg = ok ? `${SHADE[shade]}, url(&quot;${esc(IMAGES[d.id])}&quot;), ${gradient(d)}` : gradient(d);
+  return { cls: ok ? 'has-img' : 'img-loading', attrs: `data-img="${d.id}" data-shade="${shade}" style="background:${bg}"` };
 }
 
 function hydrateImages(root = document) {
-  root.querySelectorAll('[data-img].img-loading').forEach(el => {
-    const d = destById(el.dataset.img);
-    if (!d) return;
-    imageFor(d).then(url => {
-      const fail = () => { el.classList.remove('img-loading'); el.classList.add('no-img'); };
-      if (!url) return fail();
-      const img = new Image();
-      img.onload = () => {
-        el.style.background = `${SHADE[el.dataset.shade] || SHADE.soft}, url("${url}"), ${gradient(d)}`;
-        el.classList.remove('img-loading');
-        el.classList.add('has-img');
-      };
-      img.onerror = fail;
-      img.src = url;
-    });
-  });
+  root.querySelectorAll('[data-img].img-loading').forEach(el => imgObserver ? imgObserver.observe(el) : loadImage(el));
+}
+const imgObserver = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (e.isIntersecting) { imgObserver.unobserve(e.target); loadImage(e.target); }
+}), { rootMargin: '500px' }) : null;
+
+function loadImage(el) {
+  const d = destById(el.dataset.img);
+  if (!d) return;
+  const img = new Image();
+  img.onload = () => {
+    imgLoaded[d.id] = true;
+    el.style.background = `${SHADE[el.dataset.shade] || SHADE.soft}, url("${IMAGES[d.id]}"), ${gradient(d)}`;
+    el.classList.remove('img-loading');
+    el.classList.add('has-img');
+  };
+  img.onerror = () => { el.classList.remove('img-loading'); el.classList.add('no-img'); };
+  img.src = IMAGES[d.id];
 }
 
 /* V ozadju vnaprej naloži vse slike, da so ob odprtju takoj tam */
 function prefetchImages() {
-  const go = () => DESTINATIONS.forEach((d, k) => setTimeout(() =>
-    imageFor(d).then(url => { if (url) new Image().src = url; }), k * 120));
+  // samo bližnje; oddaljene se naložijo šele, ko jih gledaš (prihranek podatkov)
+  const go = () => DESTINATIONS.filter(d => d.region === 'near').forEach((d, k) => setTimeout(() => {
+    const img = new Image();
+    img.onload = () => { imgLoaded[d.id] = true; };
+    img.src = IMAGES[d.id];
+  }, k * 120));
   ('requestIdleCallback' in window) ? requestIdleCallback(go, { timeout: 3000 }) : setTimeout(go, 1500);
 }
 
@@ -156,7 +144,9 @@ function bookingLinks(d, w, people) {
       url: `https://www.booking.com/searchresults.html?ss=${q}&checkin=${w.ci}&checkout=${w.co}&group_adults=${people}&no_rooms=${rooms}&group_children=0` },
     { name: 'Airbnb', sub: 'Stanovanja za skupino', bg: '#FF385C', mark: 'A',
       url: `https://www.airbnb.com/s/${q}/homes?checkin=${w.ci}&checkout=${w.co}&adults=${people}` },
-    { name: 'Pot z Google Maps', sub: `${o.name} → ${d.name} · ~${fmtHours(route(d).hours)}`, bg: '#34C759', mark: '➜',
+    d.flight ? { name: 'Google Flights', sub: `Poleti za ${d.name}`, bg: '#4285F4', mark: '✈︎',
+      url: `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights to ${d.query} from Ljubljana on ${w.ci} through ${w.co}`)}` }
+    : { name: 'Pot z Google Maps', sub: `${o.name} → ${d.name} · ~${fmtHours(route(d).hours)}`, bg: '#34C759', mark: '➜',
       url: `https://www.google.com/maps/dir/?api=1&origin=${from}&destination=${q}&travelmode=driving` },
   ];
   return links.map(l => `<a class="row" href="${l.url}" target="_blank" rel="noopener">
@@ -172,14 +162,16 @@ function bookingFooter(w, people) {
 }
 
 /* ---------- Pogled ---------- */
-const discBudget = () => disc.budget ?? limit();
-const sliderMin = () => Math.min(80, limit());
-const sliderMax = () => Math.max(250, limit());
+const near = () => disc.region === 'near';
+const discBudget = () => disc.budget ?? (near() ? limit() : Infinity);
+const sliderMin = () => near() ? Math.min(80, limit()) : disc.region === 'europe' ? 200 : 600;
+const sliderMax = () => near() ? Math.max(250, limit()) : disc.region === 'europe' ? 1200 : 4700;
+const budgetText = () => { const b = discBudget(); return !near() && b >= sliderMax() ? 'Brez omejitve' : `${b} €`; };
 const sliderPct = v => (v - sliderMin()) / (sliderMax() - sliderMin()) * 100 + '%';
 const FILTER_ICON = '<svg viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></svg>';
 
 function filterSummary() {
-  return [MONTHS[disc.month], `do ${discBudget()} €`, disc.maxHours && `do ${String(disc.maxHours).replace('.', ',')} h`,
+  return [MONTHS[disc.month], (near() || disc.budget != null) && budgetText() !== 'Brez omejitve' && `do ${budgetText()}`, near() && disc.maxHours && `do ${String(disc.maxHours).replace('.', ',')} h`,
     disc.country !== 'all' && disc.country].filter(Boolean).join(' · ');
 }
 
@@ -189,6 +181,7 @@ function viewDiscover() {
     <div class="title-row"><h1 class="large-title">Odkrij</h1>
       <button class="icon-btn" id="openFilters" aria-label="Filtri">${FILTER_ICON}</button></div>
     <p class="subtitle" id="discSummary">${esc(filterSummary())}</p>
+    <div class="segmented">${REGIONS.map(r => `<button data-region="${r.id}" class="${r.id === disc.region ? 'active' : ''}">${r.name}</button>`).join('')}</div>
     <div class="chips">${TYPES.map(t => `<button class="chip ${t.id === disc.type ? 'active' : ''}" data-dt="${t.id}">${t.name}</button>`).join('')}</div>
     <div id="discResults">${discResults()}</div>`;
 }
@@ -201,13 +194,13 @@ function openFilters() {
     <div class="sheet-body">
       <div class="list filters" style="margin-top:8px">
         <div class="row field"><label>Mesec</label><select id="monthSel">${MONTHS.map((m, i) => opt(i, m, i === disc.month)).join('')}</select></div>
-        <div class="row field"><label>Izhodišče</label><select id="originSel">
+        ${near() ? `<div class="row field"><label>Izhodišče</label><select id="originSel">
           ${o.id === 'gps' ? opt('gps-current', 'Moja lokacija', true) : ''}${ORIGINS.map(x => opt(x.id, x.name, x.id === o.id)).join('')}${opt('gps', o.id === 'gps' ? 'Osveži lokacijo' : 'Uporabi mojo lokacijo')}</select></div>
-        <div class="row field"><label>Vožnja</label><select id="hoursSel">${MAX_HOURS.map(h => opt(h.v, h.name, h.v === disc.maxHours)).join('')}</select></div>
-        <div class="row field"><label>Država</label><select id="countrySel">${opt('all', 'Vse države')}${COUNTRIES.map(c => opt(c, c, c === disc.country)).join('')}</select></div>
+        <div class="row field"><label>Vožnja</label><select id="hoursSel">${MAX_HOURS.map(h => opt(h.v, h.name, h.v === disc.maxHours)).join('')}</select></div>` : ''}
+        <div class="row field"><label>Država</label><select id="countrySel">${opt('all', 'Vse države')}${[...new Set(DESTINATIONS.filter(d => d.region === disc.region).map(d => d.country))].map(c => opt(c, c, c === disc.country)).join('')}</select></div>
         <div class="row budget-filter">
-          <div class="budget-top"><span>Na osebo do</span><b id="budgetVal">${discBudget()} €</b></div>
-          <input type="range" id="budgetRange" aria-label="Na osebo do" min="${sliderMin()}" max="${sliderMax()}" step="10" value="${discBudget()}" style="--p:${sliderPct(discBudget())}">
+          <div class="budget-top"><span>Na osebo do</span><b id="budgetVal">${budgetText()}</b></div>
+          <input type="range" id="budgetRange" aria-label="Na osebo do" min="${sliderMin()}" max="${sliderMax()}" step="${near() ? 10 : 50}" value="${Math.min(discBudget(), sliderMax())}" style="--p:${sliderPct(Math.min(discBudget(), sliderMax()))}">
         </div>
       </div>
     </div>`;
@@ -226,17 +219,18 @@ function pickFeatured(list, m) {
   const fresh = list.filter(d => inSeason(d, m) && !planned.has(d.id));
   return fresh.length ? fresh[(m * 7) % fresh.length] : null;
 }
-const featuredFor = m => pickFeatured(openDests().filter(d => destCost(d) <= limit()).sort((a, b) => destCost(a) - destCost(b)), m);
+const featuredFor = m => pickFeatured(openDests().filter(d => d.region === 'near' && destCost(d) <= limit()).sort((a, b) => destCost(a) - destCost(b)), m);
 
 function discResults() {
   const m = disc.month;
   const planned = new Map(state.trips.map((t, i) => [t.destId, i]).filter(([id, i]) => id && !state.trips[i].done));
   const list = openDests()
+    .filter(d => d.region === disc.region)
     .filter(d => destCost(d) <= discBudget())
     .filter(d => disc.type === 'all' || d.types.includes(disc.type))
     .filter(d => disc.country === 'all' || d.country === disc.country)
-    .filter(d => !disc.maxHours || route(d).hours <= disc.maxHours)
-    .sort((a, b) => destCost(a) - destCost(b));
+    .filter(d => !near() || !disc.maxHours || route(d).hours <= disc.maxHours);
+  if (near()) list.sort((a, b) => destCost(a) - destCost(b)); // drugje ostane vrstni red: najbolj znane najprej
   if (!list.length) return `
     <div class="empty"><div class="big">🧭</div><h3>Ni zadetkov</h3><p>Spremeni filtre zgoraj desno.</p></div>`;
 
@@ -253,7 +247,7 @@ function discResults() {
       <span class="dcard-emoji">${d.emoji}</span>
       ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">👍 ${prop.votes.length}</span>` : ''}
       <span class="dcard-title">${esc(d.name)}</span>
-      <span class="dcard-sub">~${destCost(d)} € · ${fmtHours(route(d).hours)}</span>
+      <span class="dcard-sub">~${destCost(d)} € · ${wayText(d)}</span>
     </button>`;
   };
   const f = featured && imgAttrs(featured, 'strong');
@@ -262,7 +256,7 @@ function discResults() {
         <span class="feature-emoji">${featured.emoji}</span>
         <span class="feature-eyebrow">Priporočamo</span>
         <span class="feature-title">${esc(featured.name)}</span>
-        <span class="feature-foot"><b>~${destCost(featured)} €</b> na osebo · ${fmtHours(route(featured).hours)}</span>
+        <span class="feature-foot"><b>~${destCost(featured)} €</b> na osebo · ${wayText(featured)}</span>
       </button>` : ''}
     <div class="dgrid">${season.map(card).join('')}${showOff ? off.map(card).join('') : ''}</div>
     ${off.length && !showOff ? `<button class="big-btn secondary" id="showOff">Pokaži še izven sezone (${off.length})</button>` : ''}
@@ -278,6 +272,12 @@ function refreshResults() {
 document.addEventListener('click', e => {
   if (e.target.closest('#openFilters')) return openFilters();
   if (e.target.closest('#showOff')) { disc.showOff = true; return refreshResults(); }
+  const rg = e.target.closest('[data-region]');
+  if (rg) {
+    Object.assign(disc, { region: rg.dataset.region, budget: null, country: 'all', showOff: false });
+    document.querySelectorAll('[data-region]').forEach(b => b.classList.toggle('active', b === rg));
+    return refreshResults();
+  }
   const dt = e.target.closest('[data-dt]');
   if (dt) {
     disc.type = dt.dataset.dt;
@@ -290,9 +290,9 @@ document.addEventListener('click', e => {
 
 document.addEventListener('input', e => {
   if (e.target.id !== 'budgetRange') return;
-  disc.budget = +e.target.value;
-  e.target.style.setProperty('--p', sliderPct(disc.budget));
-  document.getElementById('budgetVal').textContent = disc.budget + ' €';
+  disc.budget = !near() && +e.target.value >= sliderMax() ? null : +e.target.value;
+  e.target.style.setProperty('--p', sliderPct(+e.target.value));
+  document.getElementById('budgetVal').textContent = budgetText();
   refreshResults();
 });
 
@@ -350,7 +350,7 @@ function renderDest(id, m) {
       <p class="photo-credit">Foto: <a href="https://en.wikipedia.org/wiki/${encodeURIComponent(d.wiki)}" target="_blank" rel="noopener">Wikipedia · ${esc(d.wiki)}</a></p>
 
       <div class="stats3">
-        <div><small>Pot</small><b>~${fmtHours(r.hours)}</b><span>${Math.round(r.dist)} km zračno · ${esc(d.transport)}</span></div>
+        <div><small>${d.flight ? 'Let' : 'Pot'}</small><b>~${fmtHours(r.hours)}</b><span>${Math.round(r.dist)} km zračno · ${esc(d.transport)}</span></div>
         <div><small>Ostani</small><b>${d.nights === 1 ? '1 noč' : d.nights + ' noči'}</b><span>${d.nights + 1} dni</span></div>
         <div><small>Na osebo</small><b>~${total} €</b><span>${inSeason(d, m) ? 'v sezoni' : 'izven sezone'}</span></div>
       </div>
@@ -361,12 +361,12 @@ function renderDest(id, m) {
       <div class="section-header">Okvirni stroški na osebo</div>
       <div class="list with-icons">
         <div class="budget-box">
-          <div class="budget-top"><b>~${total} €</b><span>od ${limit()} €</span></div>
-          <div class="meter"><i class="${pct > 100 ? 'over' : pct > 85 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
+          <div class="budget-top"><b>~${total} €</b><span>${d.region === 'near' ? `od ${limit()} €` : `${d.nights} noči`}</span></div>
+          ${d.region === 'near' ? `<div class="meter"><i class="${pct > 100 ? 'over' : pct > 85 ? 'warn' : ''}" style="width:${Math.min(100, pct)}%"></i></div>` : ''}
         </div>
         ${costRows}
       </div>
-      <p class="section-footer">Prevoz je ocenjen od izhodišča ${esc(origin().name)}. Najboljši čas: ${months}.</p>
+      <p class="section-footer">${d.flight ? 'Cena leta je okvirna in se zelo spreminja, čas leta je brez prestopov.' : `Prevoz je ocenjen od izhodišča ${esc(origin().name)}.`} Najboljši čas: ${months}.${d.region === 'world' ? ' Pred potjo preveri vizum, cepljenja in varnost.' : ''}</p>
 
       <div class="section-header">Rezerviraj</div>
       <div class="list with-icons">${bookingLinks(d, w, people)}</div>
