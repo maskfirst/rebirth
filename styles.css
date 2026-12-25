@@ -446,10 +446,6 @@ a.row:active { background: var(--fill); }
 }
 .segmented button.active { background: var(--seg); box-shadow: 0 3px 8px rgba(0, 0, 0, .12), 0 3px 1px rgba(0, 0, 0, .04); font-weight: 600; }
 
-.group-hero { text-align: center; padding: 18px 12px 0; }
-.group-hero-emoji { font-size: 54px; }
-.group-hero h3 { margin: 6px 0 6px; font-size: 22px; font-weight: 700; }
-.group-hero p { margin: 0; color: var(--label2); font-size: 15px; line-height: 1.4; }
 
 .invite { text-align: center; padding: 22px 20px 20px; margin-top: 8px; }
 .invite-name { font-size: 22px; font-weight: 700; margin-bottom: 14px; }
@@ -649,3 +645,20 @@ body.chat-mode .view { animation: none !important; }
 .gcard-foot small { font-size: 13px; color: var(--label2); }
 .gadd { align-items: center; justify-content: center; background: var(--blue); }
 .gadd svg { width: 40px; height: 40px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; }
+
+/* ---------- Nova skupina ---------- */
+.gseg { margin: 12px 0; }
+.gnew { background: var(--blue); color: #fff; min-height: 160px; cursor: text; position: relative; }
+.gnew-name { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: #fff; font-size: 28px; font-weight: 700; caret-color: #fff; }
+.gnew-name::placeholder { color: rgba(255, 255, 255, .6); }
+.gnew small, .gnew .gcard-foot small { color: rgba(255, 255, 255, .85); font-size: 15px; }
+.gnew .av { border-color: rgba(255, 255, 255, .9); }
+.gopt { flex-direction: row; align-items: center; justify-content: space-between; min-height: 76px; margin-top: 12px; }
+.gopt b { display: block; font-size: 17px; font-weight: 600; }
+.gopt small { font-size: 15px; color: var(--label2); }
+.gjoin { align-items: center; justify-content: center; gap: 16px; }
+.gjoin input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 17px; }
+.gcode { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; max-width: 320px; }
+.gcode i { display: grid; place-items: center; height: 56px; border-radius: 12px; background: rgba(255, 255, 255, .2); font-style: normal; font-size: 26px; font-weight: 700; }
+.gjoin:focus-within .gcode i.on { box-shadow: inset 0 0 0 2px #fff; }
+.gbtn { height: 54px; border-radius: 16px; }

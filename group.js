@@ -155,6 +155,7 @@ async function enterGroup(res, migrate) {
   const ok = await switchGroup(res.token);
   await loadGroups();
   if (ok) { closeSheet(); go('chat'); toast('Dobrodošel v skupini'); }
+  return ok;
 }
 
 /* Prenos obstoječega osebnega načrta v novo skupino */
@@ -331,55 +332,64 @@ function renderGroupSheet(prefillCode = '') {
     return;
   }
 
+  const create = groupMode === 'create';
   const hasLocal = personalTrips().some(t => t.dest || t.expenses.length || (t.story || '').trim());
   sh.innerHTML = `
     <div class="grabber"></div>
-    <div class="sheet-nav"><button class="btn-l" id="cancel">Prekliči</button><h2>Skupina</h2><span></span></div>
+    <div class="sheet-nav"><button class="btn-l" id="cancel">Prekliči</button><h2></h2><span></span></div>
     <div class="sheet-body">
-      <div class="group-hero">
-        <div class="group-hero-emoji">👥</div>
-        <h3>Leto zgodb, skupaj</h3>
-        <p>En skupen načrt za vse: glasujte za destinacije, beležite, kdo je kaj plačal, in pišite zgodbe.</p>
+      <h1 class="large-title">${create ? 'Nova skupina' : 'Pridruži se'}</h1>
+      <div class="segmented gseg">
+        <button data-gm="create" class="${create ? 'active' : ''}">Ustvari</button>
+        <button data-gm="join" class="${create ? '' : 'active'}">Imam kodo</button>
       </div>
-      <div class="segmented">
-        <button data-gm="create" class="${groupMode === 'create' ? 'active' : ''}">Ustvari skupino</button>
-        <button data-gm="join" class="${groupMode === 'join' ? 'active' : ''}">Pridruži se</button>
-      </div>
-      ${groupMode === 'create' ? `
-        <div class="list">
-          <div class="row field"><label>Ime skupine</label><input id="gName" placeholder="npr. Ekipa 2027" maxlength="60"></div>
-          ${hasLocal ? `<div class="row"><span class="row-main">Prenesi moj obstoječi načrt</span><input type="checkbox" class="ios-toggle" id="gMigrate" ${inGroup() ? '' : 'checked'}></div>` : ''}
-        </div>
-        <button class="big-btn" id="gGo">Ustvari skupino</button>
-        <p class="section-footer">Dobil boš 6-mestno kodo, ki jo pošlješ prijateljem.</p>` : `
-        <div class="list">
-          <div class="row field"><label>Koda</label><input id="gCode" placeholder="ABC234" maxlength="6" autocapitalize="characters" value="${esc(prefillCode)}" style="text-transform:uppercase;letter-spacing:2px"></div>
-        </div>
-        <button class="big-btn" id="gGo">Pridruži se</button>
-        <p class="section-footer">Kodo dobiš od prijatelja, ki je ustvaril skupino.${hasLocal ? ' Tvoj osebni načrt ostane shranjen v profilu.' : ''}</p>`}
+      <form id="gForm">
+        ${create ? `
+        <label class="gcard gnew">
+          <input id="gName" class="gnew-name" placeholder="Ime skupine" aria-label="Ime skupine" maxlength="60" autocomplete="off" enterkeyhint="done">
+          <span class="gcard-foot"><span class="avs">${avatar({ name: profile.name || '?', color: 0 })}</span><small>1 član</small></span>
+        </label>
+        ${hasLocal ? `<label class="gcard gopt"><span><b>Prenesi moj načrt</b><small>Vikendi, stroški in zgodbe</small></span>
+          <input type="checkbox" class="ios-toggle" id="gMigrate" ${inGroup() ? '' : 'checked'}></label>` : ''}` : `
+        <label class="gcard gnew gjoin">
+          <span class="gcode" id="gBoxes" aria-hidden="true">${'<i></i>'.repeat(6)}</span>
+          <input id="gCode" aria-label="Koda skupine, 6 znakov" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" value="${esc(prefillCode)}">
+          <small role="status">Kodo ti pošlje prijatelj</small>
+        </label>`}
+        <button class="big-btn gbtn" id="gGo">${create ? 'Ustvari skupino' : 'Pridruži se'}</button>
+      </form>
     </div>`;
 
+  const btn = $('#gGo'), input = create ? $('#gName') : $('#gCode'), label = btn.textContent;
+  const ready = () => create ? !!input.value.trim() : input.value.length === 6;
+  const draw = () => {
+    if (!create) {
+      const v = cleanCode(input.value).slice(0, 6);
+      if (v !== input.value) input.value = v;
+      [...$('#gBoxes').children].forEach((b, k) => { b.textContent = v[k] || ''; b.classList.toggle('on', k === Math.min(v.length, 5)); });
+    }
+    btn.disabled = !ready();
+  };
+  input.oninput = draw;
+  draw();
   $('#cancel').onclick = closeSheet;
   sh.querySelectorAll('[data-gm]').forEach(b => b.onclick = () => { groupMode = b.dataset.gm; renderGroupSheet(); });
-  $('#gGo').onclick = async () => {
-    const btn = $('#gGo'); btn.disabled = true; btn.textContent = 'Povezujem …';
+  $('#gForm').onsubmit = async e => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    btn.disabled = true; btn.textContent = 'Povezujem …';
+    input.blur();
     try {
-      if (groupMode === 'create') {
-        const name = $('#gName').value.trim();
-        if (!name) { btn.disabled = false; btn.textContent = 'Ustvari skupino'; return $('#gName').focus(); }
+      if (create) {
         const migrate = !!($('#gMigrate') && $('#gMigrate').checked);
         const lim = state.limit || DEFAULT_LIMIT;
-        const res = await rpc('group_create', { p_profile: profile.code, p_group_name: name });
+        const res = await rpc('group_create', { p_profile: profile.code, p_group_name: input.value.trim() });
         if (lim !== DEFAULT_LIMIT) await rpc('group_set_limit', { p_token: res.token, p_limit: lim }).catch(() => {}); // skupina začne z mojim proračunom
-        await enterGroup(res, migrate);
-      } else {
-        const code = $('#gCode').value.trim().toUpperCase();
-        if (code.length !== 6) { btn.disabled = false; btn.textContent = 'Pridruži se'; return $('#gCode').focus(); }
-        await enterGroup(await rpc('group_join', { p_profile: profile.code, p_code: code }), false);
-      }
-    } catch (e) {
-      toast(errText(e));
-      btn.disabled = false; btn.textContent = groupMode === 'create' ? 'Ustvari skupino' : 'Pridruži se';
+        if (await enterGroup(res, migrate)) openGroupSheet(); // takoj pokaži kodo za povabilo
+      } else await enterGroup(await rpc('group_join', { p_profile: profile.code, p_code: input.value }), false);
+    } catch (err) {
+      if (create) toast(errText(err)); else $('.gjoin small').textContent = errText(err);
+      btn.disabled = false; btn.textContent = label;
     }
   };
 }
