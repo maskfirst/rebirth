@@ -43,6 +43,7 @@ async function applyProfile(p) {
   else if (profile.dirty || planUsed(personalTrips())) { profile.dirty = true; pushPlan().catch(() => {}); }
   persistProfile();
   if (!cloud.token && p.groups.length) { cloud.token = p.groups[0].token; persistCloud(); await refreshGroup({ silent: true }); }
+  await loadGroups();
 }
 
 async function syncProfile() {
@@ -57,7 +58,7 @@ async function syncProfile() {
   } catch (e) {
     if (e.message === 'invalid_profile' && code === profile.code) {
       profile.code = null; localStorage.removeItem(PROFILE_KEY);
-      closeSheet(); leaveGroup(); showAuth('new');
+      closeSheet(); cloud.groups = []; leaveGroup(); showAuth('new');
       toast('Ta profil ne obstaja več');
     }
   }
@@ -142,8 +143,9 @@ function enterApp() {
   prefetchImages();
   const code = pendingJoin;
   pendingJoin = '';
-  if (code && !inGroup()) openGroupSheet('join', code);
-  else if (code && cloud.data.group.code !== code) toast('Najprej zapusti trenutno skupino');
+  const mine = cloud.groups.find(g => g.code === code);
+  if (mine) { go('chat'); switchGroup(mine.token); }
+  else if (code) openGroupSheet('join', code);
 }
 
 /* ---------- Profil v aplikaciji ---------- */

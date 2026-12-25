@@ -85,10 +85,15 @@ document.addEventListener('click', async e => {
 });
 
 /* Dotik obvestila odpre pravi zavihek */
-function openFromNote(where) {
+async function openFromNote(where, g) {
   if (!profile.code || !['chat', 'year'].includes(where)) return;
   if ($('#sheet').classList.contains('open')) closeSheet();
   if (tab !== where) go(where);
+  if (g && !(cloud.data && cloud.data.group.id === g)) { // obvestilo iz druge moje skupine
+    if (!cloud.groups.some(x => x.id === g)) await loadGroups();
+    const other = cloud.groups.find(x => x.id === g);
+    if (other) return switchGroup(other.token);
+  }
   refreshGroup({ silent: true }).then(() => fetchMessages());
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.go) openFromNote(e.data.go); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.go) openFromNote(e.data.go, e.data.g); });

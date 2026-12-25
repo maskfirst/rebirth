@@ -125,6 +125,7 @@ function viewHome() {
   const ico = (c, path) => `<span class="tile-ico" style="background:${color(c)}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
   return `
     <div class="title-row"><h1 class="large-title">Leto ${YEAR}</h1>${profileBtnHTML()}</div>
+    ${inGroup() && cloud.groups.length > 1 ? `<button class="home-group" id="openGroup">${esc(cloud.data.group.name)}${CHEV}</button>` : ''}
     ${heroHTML()}
     <div class="tiles">
       <button class="tile" data-go="year">${ringHTML(done)}

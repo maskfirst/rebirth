@@ -17,13 +17,13 @@ const ERRORS = {
 const cloud = (() => {
   try {
     const s = JSON.parse(localStorage.getItem(GROUP_KEY));
-    if (s && s.token) return { token: s.token, data: s.data || null, raw: '' };
+    if (s && s.token) return { token: s.token, data: s.data || null, raw: '', groups: s.groups || [] };
   } catch (e) { /* prazno */ }
-  return { token: null, data: null, raw: '' };
+  return { token: null, data: null, raw: '', groups: [] };
 })();
 const inGroup = () => !!(cloud.token && cloud.data);
 const persistCloud = () => cloud.token
-  ? localStorage.setItem(GROUP_KEY, JSON.stringify({ token: cloud.token, data: cloud.data }))
+  ? localStorage.setItem(GROUP_KEY, JSON.stringify({ token: cloud.token, data: cloud.data, groups: cloud.groups }))
   : localStorage.removeItem(GROUP_KEY);
 
 async function rpc(fn, args = {}) {
@@ -83,6 +83,7 @@ async function refreshGroup({ silent = false } = {}) {
     cloud.raw = raw;
     applyServer(data);
     persistCloud();
+    liveSync();
     if (changed) liveRerender();
     return true;
   } catch (e) {
@@ -101,26 +102,64 @@ function liveRerender() {
   if (box && draft) { box.innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages(box); }
 }
 
+/* ---------- Več skupin ---------- */
+const groupUnread = g => g.token !== cloud.token && g.last_id > (+localStorage.getItem('rebirth-chat-read-' + g.id) || 0);
+
+async function loadGroups() {
+  const code = profile.code;
+  if (!code) return;
+  try {
+    const list = await rpc('my_groups', { p_profile: code });
+    if (code !== profile.code) return;
+    cloud.groups = list;
+    if (cloud.token) persistCloud();
+    updateChatBadge();
+  } catch (e) { /* tiho: ostane zadnji znani seznam */ }
+}
+
+let switchSeq = 0;
+async function switchGroup(token) {
+  if (token === cloud.token && cloud.data) return true;
+  const seq = ++switchSeq, code = profile.code;
+  try {
+    const data = await rpc('get_state', { p_token: token });
+    if (seq !== switchSeq || code !== profile.code) return false;
+    cloud.token = token; cloud.raw = JSON.stringify(data);
+    applyServer(data);
+    persistCloud();
+    liveSync();
+    render();
+    fetchMessages();
+    return true;
+  } catch (e) { toast(errText(e)); return false; }
+}
+
+/* Izhod iz trenutne skupine; če imam še katero, se odpre ta */
 function leaveGroup() {
+  cloud.groups = cloud.groups.filter(g => g.token !== cloud.token);
+  switchSeq++;
+  const next = cloud.groups[0];
   cloud.token = null; cloud.data = null; cloud.raw = '';
   persistCloud();
   if (soloTrips) { state.trips = soloTrips; soloTrips = null; }
+  liveSync();
   render();
+  updateChatBadge();
+  if (next) switchGroup(next.token);
 }
 
 async function enterGroup(res, migrate) {
-  cloud.token = res.token;
-  persistCloud();
-  if (migrate) await uploadSolo();
-  const ok = await refreshGroup();
+  if (migrate) await uploadSolo(res.token);
+  const ok = await switchGroup(res.token);
+  await loadGroups();
   if (ok) { closeSheet(); go('chat'); toast('Dobrodošel v skupini'); }
 }
 
 /* Prenos obstoječega osebnega načrta v novo skupino */
-async function uploadSolo() {
-  const p = { p_token: cloud.token };
+async function uploadSolo(token) {
+  const p = { p_token: token };
   for (let m = 0; m < 12; m++) {
-    const t = state.trips[m];
+    const t = personalTrips()[m];
     if (t.dest || t.date || t.done)
       await rpc('update_trip', { ...p, p_month: m, p_dest: t.dest, p_dest_id: t.destId || '', p_date: t.date || null, p_done: t.done });
     for (const e of t.expenses)
@@ -244,10 +283,11 @@ function settlementHTML() {
 document.addEventListener('click', e => { if (e.target.closest('#openGroup')) openGroupSheet(); });
 
 /* ---------- Okno skupine ---------- */
-let groupMode = 'create';
+let groupMode = 'create', groupForm = false; // groupForm = dodajam še eno skupino
 
 function openGroupSheet(mode, code) {
   if (mode) groupMode = mode;
+  groupForm = !!mode;
   renderGroupSheet(code);
   const sh = $('#sheet');
   sh.querySelector('.sheet-body').scrollTop = 0;
@@ -258,7 +298,7 @@ function openGroupSheet(mode, code) {
 
 function renderGroupSheet(prefillCode = '') {
   const sh = $('#sheet');
-  if (inGroup()) {
+  if (inGroup() && !groupForm) {
     const g = cloud.data.group;
     const rows = members().map(m => `<div class="row">${avatar(m)}<span class="row-main">${esc(m.name)}</span>
       ${m.id === myId() ? '<span class="pill">Ti</span>' : ''}</div>`).join('');
@@ -266,6 +306,12 @@ function renderGroupSheet(prefillCode = '') {
       <div class="grabber"></div>
       <div class="sheet-nav"><span></span><h2>Skupina</h2><button class="btn-r" id="cancel">Končano</button></div>
       <div class="sheet-body">
+        ${cloud.groups.length > 1 ? `<div class="section-header" style="margin-top:8px">Moje skupine</div>
+        <div class="list settle">${cloud.groups.map(x => `<button class="row" data-switch="${x.token}" aria-current="${x.token === cloud.token}">
+          <span class="av" style="background:var(--blue)">${esc(x.name.trim()[0].toUpperCase())}</span>
+          <span class="row-main">${esc(x.name)}</span>${groupUnread(x) ? '<span class="dot"></span>' : ''}
+          ${x.token === cloud.token ? '<span class="group-on">✓</span>' : `<span class="row-trail">${x.members}</span>`}</button>`).join('')}</div>
+        <div class="section-header"></div>` : ''}
         <div class="card invite">
           <div class="invite-name">${esc(g.name)}</div>
           <small>Koda za povabilo</small>
@@ -276,11 +322,16 @@ function renderGroupSheet(prefillCode = '') {
         <div class="list settle">${rows}</div>
 
         <div class="section-header"></div>
+        <div class="list"><button class="row" id="addGroup"><span class="row-main" style="color:var(--blue)">Dodaj še eno skupino</span></button></div>
+
+        <div class="section-header"></div>
         <div class="list"><button class="row danger" id="leaveGroup">Zapusti skupino</button></div>
         <p class="section-footer">Tvoji stroški, zgodbe in sporočila ostanejo v skupini. S kodo se lahko kadarkoli vrneš.</p>
       </div>`;
     $('#cancel').onclick = closeSheet;
     $('#shareInvite').onclick = () => shareInvite(g);
+    $('#addGroup').onclick = () => openGroupSheet('create');
+    sh.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => { if (await switchGroup(b.dataset.switch)) closeSheet(); });
     $('#leaveGroup').onclick = async () => {
       if (!confirm(`Zapustiš skupino "${g.name}"? Koda za vrnitev: ${g.code}`)) return;
       try { await rpc('group_leave', { p_token: cloud.token }); closeSheet(); leaveGroup(); toast('Skupina zapuščena'); }
@@ -289,7 +340,7 @@ function renderGroupSheet(prefillCode = '') {
     return;
   }
 
-  const hasLocal = state.trips.some(t => t.dest || t.expenses.length || (t.story || '').trim());
+  const hasLocal = personalTrips().some(t => t.dest || t.expenses.length || (t.story || '').trim());
   sh.innerHTML = `
     <div class="grabber"></div>
     <div class="sheet-nav"><button class="btn-l" id="cancel">Prekliči</button><h2>Skupina</h2><span></span></div>
@@ -306,7 +357,7 @@ function renderGroupSheet(prefillCode = '') {
       ${groupMode === 'create' ? `
         <div class="list">
           <div class="row field"><label>Ime skupine</label><input id="gName" placeholder="npr. Ekipa 2027" maxlength="60"></div>
-          ${hasLocal ? `<div class="row"><span class="row-main">Prenesi moj obstoječi načrt</span><input type="checkbox" class="ios-toggle" id="gMigrate" checked></div>` : ''}
+          ${hasLocal ? `<div class="row"><span class="row-main">Prenesi moj obstoječi načrt</span><input type="checkbox" class="ios-toggle" id="gMigrate" ${inGroup() ? '' : 'checked'}></div>` : ''}
         </div>
         <button class="big-btn" id="gGo">Ustvari skupino</button>
         <p class="section-footer">Dobil boš 6-mestno kodo, ki jo pošlješ prijateljem.</p>` : `
@@ -326,7 +377,7 @@ function renderGroupSheet(prefillCode = '') {
         const name = $('#gName').value.trim();
         if (!name) { btn.disabled = false; btn.textContent = 'Ustvari skupino'; return $('#gName').focus(); }
         const migrate = !!($('#gMigrate') && $('#gMigrate').checked);
-        const lim = limit();
+        const lim = state.limit || DEFAULT_LIMIT;
         const res = await rpc('group_create', { p_profile: profile.code, p_group_name: name });
         if (lim !== DEFAULT_LIMIT) await rpc('group_set_limit', { p_token: res.token, p_limit: lim }).catch(() => {}); // skupina začne z mojim proračunom
         await enterGroup(res, migrate);
@@ -365,12 +416,12 @@ async function startApp() {
   history.replaceState(null, '', location.pathname + location.search);
 
   if (!profile.code) {
-    cloud.token = null; cloud.data = null; persistCloud(); // članstva izpred profilov ne veljajo več
+    cloud.token = null; cloud.data = null; cloud.groups = []; persistCloud(); // članstva izpred profilov ne veljajo več
     showAuth('new');
   } else {
-    if (cloud.token && cloud.data) applyServer(cloud.data); // takoj iz predpomnilnika, nato osveži
+    if (cloud.token && cloud.data) { applyServer(cloud.data); liveSync(); } // takoj iz predpomnilnika, nato osveži
     enterApp();
-    if (h.get('go')) openFromNote(h.get('go'));
+    if (h.get('go')) openFromNote(h.get('go'), h.get('g'));
     syncProfile();
     pushSync();
     clearNotes();
@@ -378,7 +429,10 @@ async function startApp() {
   }
 
   setInterval(() => { if (cloud.token && document.visibilityState === 'visible') refreshGroup({ silent: true }); }, 15000);
+  setInterval(() => { if (cloud.groups.length > 1 && document.visibilityState === 'visible') loadGroups(); }, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (cloud.token && document.visibilityState === 'visible') refreshGroup({ silent: true });
+    if (document.visibilityState !== 'visible') return;
+    if (cloud.groups.length > 1) loadGroups();
+    if (cloud.token) refreshGroup({ silent: true });
   });
 }

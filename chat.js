@@ -1,20 +1,24 @@
 /* ===== Rebirth · klepet skupine ===== */
-const chat = { msgs: [], lastId: 0, groupId: null, pending: [], loading: false, tick: 0 };
+const chat = { msgs: [], lastId: 0, groupId: null, pending: [], loading: null, tick: 0 };
+const chatStash = {};
 const readKey = () => 'rebirth-chat-read-' + (cloud.data ? cloud.data.group.id : '');
 const lastRead = () => +localStorage.getItem(readKey()) || 0;
 
 function resetChatIfGroupChanged() {
   const gid = cloud.data ? cloud.data.group.id : null;
-  if (gid !== chat.groupId) { chat.msgs = []; chat.lastId = 0; chat.pending = []; chat.groupId = gid; }
+  if (gid === chat.groupId) return;
+  // Vsaka skupina obdrži svoja sporočila, neposlana sporočila in osnutek
+  if (chat.groupId) chatStash[chat.groupId] = { msgs: chat.msgs, lastId: chat.lastId, pending: chat.pending, draftText: chat.draftText };
+  Object.assign(chat, chatStash[gid] || { msgs: [], lastId: 0, pending: [], draftText: '' }, { groupId: gid });
 }
 
 async function fetchMessages() {
-  if (!inGroup() || chat.loading) return;
-  resetChatIfGroupChanged();
-  chat.loading = true;
   const token = cloud.token;
+  if (!inGroup() || chat.loading === token) return;
+  resetChatIfGroupChanged();
+  chat.loading = token;
   try {
-    const fresh = await rpc('get_messages', { p_token: cloud.token, p_after_id: chat.lastId, p_limit: 200 });
+    const fresh = await rpc('get_messages', { p_token: token, p_after_id: chat.lastId, p_limit: 200 });
     if (fresh.length && token === cloud.token) {
       const seen = new Set(chat.msgs.map(m => m.id));
       fresh.forEach(m => { if (!seen.has(m.id)) chat.msgs.push(m); });
@@ -22,7 +26,7 @@ async function fetchMessages() {
       if (tab === 'chat') { drawMessages(); markRead(); }
     }
   } catch (e) { /* tiho: naslednjič poskusimo znova */ }
-  chat.loading = false;
+  if (chat.loading === token) chat.loading = null;
   updateChatBadge();
 }
 
@@ -35,8 +39,11 @@ function updateChatBadge() {
   const b = document.getElementById('chatBadge');
   if (!b) return;
   const n = inGroup() ? chat.msgs.filter(m => m.id > lastRead() && m.member_id !== myId()).length : 0;
-  b.textContent = n > 9 ? '9+' : n;
-  b.hidden = !n || tab === 'chat';
+  const others = cloud.groups.some(groupUnread); // pika: novo v drugi skupini
+  b.textContent = tab === 'chat' || !n ? '' : n > 9 ? '9+' : n;
+  b.hidden = !others && (!n || tab === 'chat');
+  const dot = document.getElementById('groupDot');
+  if (dot) dot.hidden = !others;
 }
 
 /* ---------- Pogled ---------- */
@@ -49,10 +56,11 @@ function viewChat() {
       <button class="big-btn secondary" data-group="join">Imam kodo</button></div>`;
   resetChatIfGroupChanged();
   return `
-    <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span>
+    <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span><span class="dot" id="groupDot" hidden></span>
       <span class="avs">${members().slice(0, 4).map(m => avatar(m)).join('')}</span>${CHEV}</button>
     ${pushInviteHTML()}
     <div id="chatList" class="chat-list"></div>
+    <div id="typing"></div>
     <div class="composer" id="composer">
       <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Sporočilo"></textarea>
       <button id="chatSend" aria-label="Pošlji"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -110,6 +118,7 @@ function afterChatRender() {
   if (!inGroup()) return;
   drawMessages.forceScroll = true;
   drawMessages();
+  drawTyping();
   markRead();
   if (!chat.msgs.length) fetchMessages();
 
@@ -117,7 +126,7 @@ function afterChatRender() {
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 120) + 'px'; send.classList.toggle('ready', !!input.value.trim()); };
   input.value = chat.draftText || '';
   grow();
-  input.oninput = () => { chat.draftText = input.value; grow(); };
+  input.oninput = () => { chat.draftText = input.value; grow(); iAmTyping(input.value); };
   input.onkeydown = e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); sendMessage(); }
   };
@@ -140,9 +149,14 @@ async function sendMessage(retryTmp) {
   }
   drawMessages.forceScroll = true;
   drawMessages();
+  const gid = chat.groupId;
+  live.sentAt = 0;
   try {
     const m = await rpc('send_message', { p_token: cloud.token, p_text: p.text });
-    chat.pending = chat.pending.filter(x => x !== p);
+    const box = gid === chat.groupId ? chat : chatStash[gid]; // medtem si lahko zamenjal skupino
+    box.pending = box.pending.filter(x => x !== p);
+    if (box !== chat) return;
+    liveSend('msg');
     if (!chat.msgs.some(x => x.id === m.id)) chat.msgs.push(m);
     chat.msgs.sort((a, b) => a.id - b.id);
     chat.lastId = Math.max(chat.lastId, m.id);
