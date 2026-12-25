@@ -320,13 +320,18 @@ function renderGroupSheet(prefillCode = '') {
 
         <div class="section-header"></div>
         <div class="list"><button class="row danger" id="leaveGroup">Zapusti skupino</button></div>
-        <p class="section-footer">Tvoji stroški, zgodbe in sporočila ostanejo v skupini. S kodo se lahko kadarkoli vrneš.</p>
+        <p class="section-footer">${members().length > 1 ? 'Tvoji stroški, zgodbe in sporočila ostanejo v skupini. S kodo se lahko kadarkoli vrneš.' : 'Si edini član. Ko odideš, se skupina z vso vsebino dokončno izbriše.'}</p>
       </div>`;
     $('#cancel').onclick = closeSheet;
     $('#shareInvite').onclick = () => shareInvite(g);
     $('#leaveGroup').onclick = async () => {
-      if (!confirm(`Zapustiš skupino "${g.name}"? Koda za vrnitev: ${g.code}`)) return;
-      try { await rpc('group_leave', { p_token: cloud.token }); closeSheet(); leaveGroup(); toast('Skupina zapuščena'); }
+      const token = cloud.token;
+      await refreshGroup({ silent: true }); // morda je medtem kdo prišel ali odšel
+      if (token !== cloud.token) return closeSheet();
+      const last = members().length < 2;
+      if (!confirm(last ? `Si edini član skupine "${g.name}". Če odideš, se skupina s sporočili, stroški in zgodbami dokončno izbriše. Nadaljujem?`
+        : `Zapustiš skupino "${g.name}"? Koda za vrnitev: ${g.code}`)) return;
+      try { await rpc('group_leave', { p_token: token }); closeSheet(); leaveGroup(); toast(last ? 'Skupina izbrisana' : 'Skupina zapuščena'); }
       catch (e) { toast(errText(e)); }
     };
     return;
