@@ -1,8 +1,8 @@
 // Preprost offline cache za Rebirth.
 // OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
-const VERSION = 8;
+const VERSION = 9;
 const CACHE = 'rebirth-v' + VERSION;
-const FILES = ['./', './index.html', './manifest.json', './icon.svg',
+const FILES = ['./', './index.html', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png',
   ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
 
 self.addEventListener('install', e => {
