@@ -42,21 +42,45 @@ function updateChatBadge() {
   const others = cloud.groups.some(groupUnread); // pika: novo v drugi skupini
   b.textContent = tab === 'chat' || !n ? '' : n > 9 ? '9+' : n;
   b.hidden = !others && (!n || tab === 'chat');
-  const dot = document.getElementById('groupDot');
-  if (dot) dot.hidden = !others;
 }
 
-/* ---------- Pogled ---------- */
+/* ---------- Pogled: seznam skupin ---------- */
+function groupTime(iso) {
+  const d = new Date(iso), l = dayLabel(d);
+  return l === 'Danes' ? hhmm(d) : l === 'Včeraj' ? l : d.toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric' });
+}
+function viewGroups() {
+  const cards = cloud.groups.map(g => {
+    const l = g.last, unread = g.last_id > (+localStorage.getItem('rebirth-chat-read-' + g.id) || 0);
+    return `<button class="gcard" data-enter="${g.token}">
+      <span class="gcard-top"><b>${esc(g.name)}</b>${unread ? '<span class="dot" role="img" aria-label="Novo sporočilo"></span>' : ''}${CHEV}</span>
+      <span class="gcard-last">${l ? `${esc(l.mine ? 'Ti' : l.who || 'Bivši član')}: ${esc(l.text)}` : 'Še ni sporočil'}</span>
+      <span class="gcard-foot"><span class="avs">${(g.people || []).slice(0, 5).map(m => avatar(m)).join('')}</span>
+        <small>${plural(g.members, 'član', 'člana', 'člani', 'članov')}${l ? ' · ' + groupTime(l.at) : ''}</small></span>
+    </button>`;
+  }).join('');
+  return `<h1 class="large-title">Skupine</h1>
+    <div class="gcards">${cards}
+      <button class="gcard gadd" data-group="create" aria-label="Dodaj skupino"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+    </div>`;
+}
+document.addEventListener('click', async e => {
+  const add = e.target.closest('[data-group]'), card = e.target.closest('[data-enter]');
+  if (add) openGroupSheet(add.dataset.group);
+  if (card) {
+    card.classList.add('busy');
+    if (await switchGroup(card.dataset.enter) && tab === 'groups') go('chat');
+    card.classList.remove('busy');
+  }
+});
+
+/* ---------- Pogled: klepet ---------- */
 function viewChat() {
-  if (!inGroup()) return `
-    <h1 class="large-title">Skupina</h1>
-    <div class="empty"><div class="big">👥</div><h3>Potujte skupaj</h3>
-      <p>Skupen načrt, glasovanje, stroški in klepet.</p>
-      <button class="big-btn" style="margin-top:20px" data-group="create">Ustvari skupino</button>
-      <button class="big-btn secondary" data-group="join">Imam kodo</button></div>`;
+  if (!inGroup()) return viewGroups();
   resetChatIfGroupChanged();
   return `
-    <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span><span class="dot" id="groupDot" hidden></span>
+    ${backTo('Skupine')}
+    <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span>
       <span class="avs">${members().slice(0, 4).map(m => avatar(m)).join('')}</span>${CHEV}</button>
     ${pushInviteHTML()}
     <div id="chatList" class="chat-list"></div>
@@ -114,7 +138,6 @@ function drawMessages() {
 
 /* Po render() na zavihku Klepet */
 function afterChatRender() {
-  document.querySelectorAll('[data-group]').forEach(b => b.onclick = () => openGroupSheet(b.dataset.group));
   if (!inGroup()) return;
   drawMessages.forceScroll = true;
   drawMessages();

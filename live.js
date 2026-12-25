@@ -51,7 +51,7 @@ function onLive(event, id) {
     live.typing[id] = setTimeout(() => { delete live.typing[id]; drawTyping(); }, 6000);
     drawTyping();
   } else if (event === 'stop') stopTyping(id);
-  else if (event === 'msg') fetchMessages().then(() => stopTyping(id));
+  else if (event === 'msg') { fetchMessages().then(() => stopTyping(id)); if (tab === 'groups') loadGroups(); }
 }
 function stopTyping(id) {
   if (!live.typing[id]) return;

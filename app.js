@@ -44,8 +44,9 @@ const CHECK = '<span class="check"><svg viewBox="0 0 12 12"><path d="M2 6.5l2.5 
 
 /* ---------- Navigacija ----------
    Trije zavihki; Vikendi, Proračun in Zgodbe so podstrani Domov (delujeta tudi gumb in poteg nazaj). */
-const TITLES = { home: 'Leto ' + YEAR, discover: 'Odkrij', chat: 'Skupina', year: 'Moji vikendi', budget: 'Proračun', stories: 'Zgodbe' };
-const SUBS = ['year', 'budget', 'stories'];
+const TITLES = { home: 'Leto ' + YEAR, discover: 'Odkrij', groups: 'Skupine', chat: 'Skupina', year: 'Moji vikendi', budget: 'Proračun', stories: 'Zgodbe' };
+const PARENT = { year: 'home', budget: 'home', stories: 'home', chat: 'groups' };
+const SUBS = Object.keys(PARENT);
 let tab = 'home', popTarget = null;
 
 function show(t) { tab = t; window.scrollTo(0, 0); render(); }
@@ -56,7 +57,7 @@ function go(t) {
   show(t);
 }
 window.addEventListener('popstate', () => {
-  const t = popTarget || 'home';
+  const t = popTarget || PARENT[tab] || 'home';
   popTarget = null;
   if (!SUBS.includes(tab)) return;
   if ($('#sheet').classList.contains('open')) closeSheet();
@@ -66,13 +67,14 @@ window.addEventListener('popstate', () => {
 function render() {
   const v = $('#view');
   v.style.animation = 'none'; v.offsetHeight; v.style.animation = '';
-  v.innerHTML = ({ home: viewHome, year: viewYear, discover: viewDiscover, chat: viewChat, budget: viewBudget, stories: viewStories })[tab]();
+  v.innerHTML = ({ home: viewHome, year: viewYear, discover: viewDiscover, groups: viewGroups, chat: viewChat, budget: viewBudget, stories: viewStories })[tab]();
   $('#navTitle').textContent = tab === 'chat' && inGroup() ? cloud.data.group.name : TITLES[tab];
-  const active = SUBS.includes(tab) ? 'home' : tab;
+  const active = PARENT[tab] || tab;
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === active));
   document.body.classList.toggle('chat-mode', tab === 'chat' && inGroup());
   hydrateImages(v);
   if (tab === 'chat') afterChatRender();
+  if (tab === 'groups') loadGroups();
   updateChatBadge();
 }
 
@@ -87,7 +89,8 @@ window.addEventListener('scroll', () => $('#navbar').classList.toggle('scrolled'
 const nextIdx = () => { const i = state.trips.findIndex(t => t.dest && !t.done); return i >= 0 ? i : Math.max(0, state.trips.findIndex(t => !t.done)); };
 const plural = (n, a, b, c, d) => `${n} ${n === 1 ? a : n === 2 ? b : n === 3 || n === 4 ? c : d}`;
 const spentAll = () => state.trips.reduce((a, t) => a + perPerson(t), 0);
-const backBtn = '<button class="back" data-back><svg viewBox="0 0 12 20"><path d="M10 2L2 10l8 8"/></svg>Domov</button>';
+const backTo = name => `<button class="back" data-back><svg viewBox="0 0 12 20"><path d="M10 2L2 10l8 8"/></svg>${name}</button>`;
+const backBtn = backTo('Domov');
 
 function heroHTML() {
   if (state.trips.every(t => t.done)) return `
@@ -125,7 +128,7 @@ function viewHome() {
   const ico = (c, path) => `<span class="tile-ico" style="background:${color(c)}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
   return `
     <div class="title-row"><h1 class="large-title">Leto ${YEAR}</h1>${profileBtnHTML()}</div>
-    ${inGroup() && cloud.groups.length > 1 ? `<button class="home-group" id="openGroup">${esc(cloud.data.group.name)}${CHEV}</button>` : ''}
+    ${inGroup() && cloud.groups.length > 1 ? `<button class="home-group" data-go="groups">${esc(cloud.data.group.name)}${CHEV}</button>` : ''}
     ${heroHTML()}
     <div class="tiles">
       <button class="tile" data-go="year">${ringHTML(done)}

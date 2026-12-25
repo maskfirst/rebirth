@@ -111,7 +111,9 @@ async function loadGroups() {
   try {
     const list = await rpc('my_groups', { p_profile: code });
     if (code !== profile.code) return;
+    const changed = JSON.stringify(list) !== JSON.stringify(cloud.groups);
     cloud.groups = list;
+    if (changed && tab === 'groups') render();
     if (cloud.token) persistCloud();
     updateChatBadge();
   } catch (e) { /* tiho: ostane zadnji znani seznam */ }
@@ -143,7 +145,7 @@ function leaveGroup() {
   persistCloud();
   if (soloTrips) { state.trips = soloTrips; soloTrips = null; }
   liveSync();
-  render();
+  if (tab === 'chat') go('groups'); else render();
   updateChatBadge();
   if (next) switchGroup(next.token);
 }
@@ -306,12 +308,6 @@ function renderGroupSheet(prefillCode = '') {
       <div class="grabber"></div>
       <div class="sheet-nav"><span></span><h2>Skupina</h2><button class="btn-r" id="cancel">Končano</button></div>
       <div class="sheet-body">
-        ${cloud.groups.length > 1 ? `<div class="section-header" style="margin-top:8px">Moje skupine</div>
-        <div class="list settle">${cloud.groups.map(x => `<button class="row" data-switch="${x.token}" aria-current="${x.token === cloud.token}">
-          <span class="av" style="background:var(--blue)">${esc(x.name.trim()[0].toUpperCase())}</span>
-          <span class="row-main">${esc(x.name)}</span>${groupUnread(x) ? '<span class="dot"></span>' : ''}
-          ${x.token === cloud.token ? '<span class="group-on">✓</span>' : `<span class="row-trail">${x.members}</span>`}</button>`).join('')}</div>
-        <div class="section-header"></div>` : ''}
         <div class="card invite">
           <div class="invite-name">${esc(g.name)}</div>
           <small>Koda za povabilo</small>
@@ -322,16 +318,11 @@ function renderGroupSheet(prefillCode = '') {
         <div class="list settle">${rows}</div>
 
         <div class="section-header"></div>
-        <div class="list"><button class="row" id="addGroup"><span class="row-main" style="color:var(--blue)">Dodaj še eno skupino</span></button></div>
-
-        <div class="section-header"></div>
         <div class="list"><button class="row danger" id="leaveGroup">Zapusti skupino</button></div>
         <p class="section-footer">Tvoji stroški, zgodbe in sporočila ostanejo v skupini. S kodo se lahko kadarkoli vrneš.</p>
       </div>`;
     $('#cancel').onclick = closeSheet;
     $('#shareInvite').onclick = () => shareInvite(g);
-    $('#addGroup').onclick = () => openGroupSheet('create');
-    sh.querySelectorAll('[data-switch]').forEach(b => b.onclick = async () => { if (await switchGroup(b.dataset.switch)) closeSheet(); });
     $('#leaveGroup').onclick = async () => {
       if (!confirm(`Zapustiš skupino "${g.name}"? Koda za vrnitev: ${g.code}`)) return;
       try { await rpc('group_leave', { p_token: cloud.token }); closeSheet(); leaveGroup(); toast('Skupina zapuščena'); }
@@ -429,7 +420,7 @@ async function startApp() {
   }
 
   setInterval(() => { if (cloud.token && document.visibilityState === 'visible') refreshGroup({ silent: true }); }, 15000);
-  setInterval(() => { if (cloud.groups.length > 1 && document.visibilityState === 'visible') loadGroups(); }, 30000);
+  setInterval(() => { if ((cloud.groups.length > 1 || tab === 'groups') && document.visibilityState === 'visible') loadGroups(); }, 10000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (cloud.groups.length > 1) loadGroups();
