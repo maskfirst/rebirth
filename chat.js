@@ -8,8 +8,8 @@ function resetChatIfGroupChanged() {
   const gid = cloud.data ? cloud.data.group.id : null;
   if (gid === chat.groupId) return;
   // Vsaka skupina obdrži svoja sporočila, neposlana sporočila in osnutek
-  if (chat.groupId) chatStash[chat.groupId] = { msgs: chat.msgs, lastId: chat.lastId, pending: chat.pending, draftText: chat.draftText };
-  Object.assign(chat, chatStash[gid] || { msgs: [], lastId: 0, pending: [], draftText: '' }, { groupId: gid });
+  if (chat.groupId) chatStash[chat.groupId] = { msgs: chat.msgs, lastId: chat.lastId, pending: chat.pending, draftText: chat.draftText, more: chat.more };
+  Object.assign(chat, chatStash[gid] || { msgs: [], lastId: 0, pending: [], draftText: '', more: false }, { groupId: gid });
 }
 
 async function fetchMessages() {
@@ -20,6 +20,7 @@ async function fetchMessages() {
   try {
     const fresh = await rpc('get_messages', { p_token: token, p_after_id: chat.lastId, p_limit: 200 });
     if (fresh.length && token === cloud.token) {
+      if (!chat.lastId) chat.more = fresh.length >= 200; // v bazi so še starejša
       const seen = new Set(chat.msgs.map(m => m.id));
       fresh.forEach(m => { if (!seen.has(m.id)) chat.msgs.push(m); });
       chat.lastId = chat.msgs[chat.msgs.length - 1].id;
@@ -29,6 +30,27 @@ async function fetchMessages() {
   if (chat.loading === token) chat.loading = null;
   updateChatBadge();
 }
+
+/* Starejša sporočila, ko se pomakneš proti vrhu; pogled ostane na istem mestu */
+async function loadOlder() {
+  const token = cloud.token;
+  if (tab !== 'chat' || !inGroup() || !chat.more || chat.older || !chat.msgs.length) return;
+  chat.older = true;
+  try {
+    const old = await rpc('get_older_messages', { p_token: token, p_before_id: chat.msgs[0].id, p_limit: 100 });
+    if (token === cloud.token) {
+      chat.msgs = [...old, ...chat.msgs];
+      chat.more = old.length >= 100;
+      if (tab === 'chat') {
+        const h = document.body.scrollHeight, y = window.scrollY;
+        drawMessages();
+        window.scrollTo(0, y + document.body.scrollHeight - h);
+      }
+    }
+  } catch (e) { /* tiho: ob naslednjem pomiku poskusimo znova */ }
+  chat.older = false;
+}
+window.addEventListener('scroll', () => { if (window.scrollY < 600) loadOlder(); }, { passive: true });
 
 function markRead() {
   if (chat.lastId && document.visibilityState === 'visible') localStorage.setItem(readKey(), chat.lastId);
@@ -110,7 +132,7 @@ function drawMessages() {
     return;
   }
   const me = myId();
-  let html = '', prevDay = '', prev = null;
+  let html = chat.more ? '<div class="chat-day">Nalagam starejša …</div>' : '', prevDay = '', prev = null;
   all.forEach((m, k) => {
     const d = new Date(m.created_at);
     const dl = dayLabel(d);
