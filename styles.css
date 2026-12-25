@@ -662,3 +662,9 @@ body.chat-mode .view { animation: none !important; }
 .gcode i { display: grid; place-items: center; height: 56px; border-radius: 12px; background: rgba(255, 255, 255, .2); font-style: normal; font-size: 26px; font-weight: 700; }
 .gjoin:focus-within .gcode i.on { box-shadow: inset 0 0 0 2px #fff; }
 .gbtn { height: 54px; border-radius: 16px; }
+
+/* ---------- Opis stroška ---------- */
+.exp-title { overflow-wrap: anywhere; }
+.add-row.what::before { display: none; }
+.add-row.what { padding-top: 0; }
+.add-row.what input { text-align: left; }

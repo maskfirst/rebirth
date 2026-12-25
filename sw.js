@@ -1,6 +1,6 @@
 // Preprost offline cache za Rebirth.
 // OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
-const VERSION = 15;
+const VERSION = 16;
 const CACHE = 'rebirth-v' + VERSION;
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png',
   ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'live.js', 'push.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];

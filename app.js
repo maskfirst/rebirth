@@ -6,11 +6,11 @@ const STORE_KEY = 'rebirth-v1';
 const MONTHS = ['Januar', 'Februar', 'Marec', 'April', 'Maj', 'Junij', 'Julij', 'Avgust', 'September', 'Oktober', 'November', 'December'];
 const MONTH_COLORS = ['--blue', '--indigo', '--teal', '--green', '--green', '--orange', '--red', '--pink', '--orange', '--purple', '--indigo', '--blue'];
 const CATS = [
-  { id: 'travel', name: 'Prevoz', emoji: '🚆', color: '--blue' },
-  { id: 'sleep', name: 'Prenočišče', emoji: '🛏️', color: '--indigo' },
-  { id: 'food', name: 'Hrana', emoji: '🍝', color: '--orange' },
-  { id: 'fun', name: 'Aktivnosti', emoji: '🎟️', color: '--pink' },
-  { id: 'other', name: 'Drugo', emoji: '✨', color: '--teal' },
+  { id: 'travel', name: 'Prevoz', emoji: '🚆', color: '--blue', hint: 'npr. gorivo, vinjeta' },
+  { id: 'sleep', name: 'Prenočišče', emoji: '🛏️', color: '--indigo', hint: 'npr. Booking, Hotel Plaza' },
+  { id: 'food', name: 'Hrana', emoji: '🍝', color: '--orange', hint: 'npr. večerja, Pizzeria Roma' },
+  { id: 'fun', name: 'Aktivnosti', emoji: '🎟️', color: '--pink', hint: 'npr. vstopnice za muzej' },
+  { id: 'other', name: 'Drugo', emoji: '✨', color: '--teal', hint: 'npr. spominki' },
 ];
 const cat = id => CATS.find(c => c.id === id) || CATS[4];
 
@@ -159,6 +159,14 @@ function viewYear() {
 }
 
 /* ---------- Pogled: Proračun ---------- */
+function expenseListHTML() {
+  const rows = state.trips.flatMap((t, i) => t.expenses.map(e => ({ e, i }))).reverse().map(({ e, i }) => {
+    const c = cat(e.cat);
+    return `<button class="row" data-open="${i}"><span class="icon-sq emoji" style="background:${color(c.color)}">${c.emoji}</span>
+      <span class="row-main">${expText(e, MONTHS[i])}</span><span class="row-trail">${eur(+e.amount)}</span></button>`;
+  }).join('');
+  return rows ? `<div class="section-header">Stroški</div><div class="list with-icons">${rows}</div>` : '';
+}
 function viewBudget() {
   const trips = state.trips, L = limit(), year = L * 12;
   const spent = spentAll(), left = year - spent;
@@ -185,6 +193,7 @@ function viewBudget() {
       <div class="bars"><div class="limit" style="bottom:${L / max * 100}%"><span>${L} €</span></div>${bars}</div>
       <div class="bar-labels">${MONTHS.map(m => `<span>${m[0]}</span>`).join('')}</div>
     </div>
+    ${expenseListHTML()}
     ${inGroup() ? settlementHTML() : ''}
     ${cats.length ? `<div class="section-header">Po kategorijah</div><div class="list with-icons">${cats.map(c => `<div class="row">
       <span class="icon-sq emoji" style="background:${color(c.color)}">${c.emoji}</span>
@@ -242,6 +251,7 @@ function openExpenseSheet() {
       <p class="amount-note" id="expNote"></p>
       <div class="chips wrap">${CATS.map(x => `<button class="chip ${x.id === c ? 'active' : ''}" data-cat="${x.id}">${x.emoji} ${x.name}</button>`).join('')}</div>
       <div class="list">
+        <div class="row field"><label for="expWhat">Kaj</label><input id="expWhat" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="${CATS[0].hint}"></div>
         <div class="row field"><label>Vikend</label><select id="expMonth">${MONTHS.map((n, i) => `<option value="${i}" ${i === m0 ? 'selected' : ''}>${n}${state.trips[i].dest ? ' · ' + esc(state.trips[i].dest) : ''}</option>`).join('')}</select></div>
         ${inGroup() ? `<div class="row field"><label>Plačal</label><select id="expPayer">${members().map(m => `<option value="${m.id}" ${m.id === myId() ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></div>` : ''}
       </div>
@@ -251,17 +261,18 @@ function openExpenseSheet() {
   $('#expMonth').onchange = note;
   document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => {
     c = b.dataset.cat; document.querySelectorAll('[data-cat]').forEach(x => x.classList.toggle('active', x === b));
+    $('#expWhat').placeholder = cat(c).hint;
   });
   $('#cancel').onclick = closeSheet;
   $('#expSave').onclick = async () => {
     const amount = Math.round(parseFloat($('#expAmt').value) * 100) / 100, m = +$('#expMonth').value;
     if (!(amount > 0 && amount < 100000)) return $('#expAmt').focus();
-    const btn = $('#expSave'); btn.disabled = true;
+    const btn = $('#expSave'), what = $('#expWhat').value.trim(); btn.disabled = true;
     try {
       if (inGroup()) {
-        await rpc('add_expense', { p_token: cloud.token, p_month: m, p_cat: c, p_amount: amount, p_note: '', p_paid_by: $('#expPayer').value });
+        await rpc('add_expense', { p_token: cloud.token, p_month: m, p_cat: c, p_amount: amount, p_note: what, p_paid_by: $('#expPayer').value });
         await refreshGroup();
-      } else { state.trips[m].expenses.push({ cat: c, amount, note: '' }); savePlan(); }
+      } else { state.trips[m].expenses.push({ cat: c, amount, note: what }); savePlan(); }
       closeSheet(); render(); toast('Strošek dodan');
     } catch (e) { toast(errText(e)); btn.disabled = false; }
   };
@@ -405,6 +416,13 @@ function openSheet(i) {
   document.body.style.overflow = 'hidden';
 }
 
+/* Naslov je, kaj je bilo plačano (če je vpisano), pod njim kategorija in plačnik */
+function expText(e, ...extra) {
+  const name = cat(e.cat).name;
+  const sub = [e.note ? name : '', inGroup() ? 'Plačal: ' + memberName(e.paidBy) : '', ...extra].filter(Boolean).join(' · ');
+  return `<div class="row-title exp-title">${esc(e.note || name)}</div>${sub ? `<div class="row-sub">${esc(sub)}</div>` : ''}`;
+}
+
 function renderBudgetBox() {
   const pp = perPerson(draft);
   const pct = pp / limit() * 100;
@@ -412,9 +430,7 @@ function renderBudgetBox() {
     const c = cat(e.cat);
     return `<div class="row" style="--inset:60px">
       <span class="icon-sq emoji" style="background:${color(c.color)}">${c.emoji}</span>
-      <span class="row-main"><div class="row-title">${c.name}</div>${inGroup()
-        ? `<div class="row-sub">Plačal: ${esc(memberName(e.paidBy))}${e.note ? ' · ' + esc(e.note) : ''}</div>`
-        : e.note ? `<div class="row-sub">${esc(e.note)}</div>` : ''}</span>
+      <span class="row-main">${expText(e)}</span>
       <span class="row-trail">${eur(+e.amount)}</span>
       <button class="del-btn" data-del="${k}" aria-label="Odstrani">−</button>
     </div>`;
@@ -433,10 +449,12 @@ function renderBudgetBox() {
       <select id="newCat">${CATS.map(c => `<option value="${c.id}">${c.emoji} ${c.name}</option>`).join('')}</select>
       <input id="newAmt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0 €">
       <button class="add-btn" id="addExp" aria-label="Dodaj">+</button>
-    </div>`;
+    </div>
+    <div class="add-row what"><input id="newWhat" maxlength="80" autocomplete="off" enterkeyhint="done" aria-label="Kaj" placeholder="Kaj, ${CATS[0].hint}"></div>`;
 
   $('#addExp').onclick = addExpense;
-  $('#newAmt').onkeydown = e => { if (e.key === 'Enter') addExpense(); };
+  $('#newAmt').onkeydown = $('#newWhat').onkeydown = e => { if (e.key === 'Enter') addExpense(); };
+  $('#newCat').onchange = () => { $('#newWhat').placeholder = 'Kaj, ' + cat($('#newCat').value).hint; };
   $('#budgetBox').querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
     draft.expenses.splice(+b.dataset.del, 1); renderBudgetBox();
   });
@@ -445,12 +463,13 @@ function renderBudgetBox() {
 function addExpense() {
   const amt = parseFloat(String($('#newAmt').value).replace(',', '.'));
   if (!(amt > 0)) { $('#newAmt').focus(); return; }
-  const e = { cat: $('#newCat').value, amount: amt, note: '' };
+  const e = { cat: $('#newCat').value, amount: amt, note: $('#newWhat').value.trim() };
   if ($('#newPayer')) e.paidBy = lastPayer = $('#newPayer').value;
   draft.expenses.push(e);
   const keepCat = $('#newCat').value;
   renderBudgetBox();
   $('#newCat').value = keepCat;
+  $('#newCat').onchange();
 }
 let lastPayer = null;
 
