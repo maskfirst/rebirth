@@ -1,9 +1,9 @@
 // Preprost offline cache za Rebirth.
 // OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
-const VERSION = 9;
+const VERSION = 10;
 const CACHE = 'rebirth-v' + VERSION;
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png',
-  ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
+  ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'push.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));
@@ -27,4 +27,27 @@ self.addEventListener('fetch', e => {
     caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
     return r;
   }).catch(() => caches.match(e.request)));
+});
+
+/* ---------- Potisna obvestila ---------- */
+self.addEventListener('push', e => {
+  let n = {};
+  try { n = e.data.json(); } catch (x) { /* prazno */ }
+  e.waitUntil((async () => {
+    // Če aplikacijo ravno gledaš, obvestilo ni potrebno. iPhone zahteva, da se prikaže vedno.
+    const wins = await self.clients.matchAll({ type: 'window' });
+    if (!/iPhone|iPad|Macintosh/.test(self.navigator.userAgent) && wins.some(w => w.focused)) return;
+    await self.registration.showNotification(n.title || 'Rebirth', {
+      body: n.body || 'Novo v skupini', icon: './icon-192.png', tag: n.tag || 'rebirth', renotify: true, data: { go: n.go || 'chat' },
+    });
+  })());
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const where = (e.notification.data || {}).go || 'chat';
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window' });
+    if (wins.length) { await wins[0].focus(); wins[0].postMessage({ go: where }); }
+    else await self.clients.openWindow('./index.html#go=' + where);
+  })());
 });

@@ -370,7 +370,10 @@ async function startApp() {
   } else {
     if (cloud.token && cloud.data) applyServer(cloud.data); // takoj iz predpomnilnika, nato osveži
     enterApp();
+    if (h.get('go')) openFromNote(h.get('go'));
     syncProfile();
+    pushSync();
+    clearNotes();
     if (cloud.token) refreshGroup({ silent: !!cloud.data }).then(ok => { if (ok) fetchMessages(); });
   }
 

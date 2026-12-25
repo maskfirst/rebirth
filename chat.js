@@ -51,6 +51,7 @@ function viewChat() {
   return `
     <button class="group-head" id="openGroup"><span class="large-title">${esc(cloud.data.group.name)}</span>
       <span class="avs">${members().slice(0, 4).map(m => avatar(m)).join('')}</span>${CHEV}</button>
+    ${pushInviteHTML()}
     <div id="chatList" class="chat-list"></div>
     <div class="composer" id="composer">
       <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Sporočilo"></textarea>

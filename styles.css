@@ -618,3 +618,7 @@ html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adju
 .group-head .large-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .title-row + .subtitle + .segmented { margin: 0 0 12px; }
+
+.push-invite { display: flex; align-items: center; gap: 10px; padding: 10px 6px 10px 16px; margin: 10px 0; font-size: 15px; }
+.push-invite span { flex: 1; }
+.push-x { width: 44px; height: 36px; color: var(--label2); }

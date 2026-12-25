@@ -171,6 +171,8 @@ function openProfileSheet() {
       </div>
       <p class="section-footer">S to kodo se prijaviš na drugi napravi. Ne deli je z nikomer: kdor jo ima, se lahko prijavi kot ti.</p>
 
+      ${pushRowHTML()}
+
       <div class="section-header"></div>
       <div class="list"><button class="row danger" id="profOut">Odjava</button></div>
     </div>`;
@@ -181,6 +183,7 @@ function openProfileSheet() {
     e.currentTarget.firstElementChild.textContent = show ? 'Skrij kodo' : 'Prikaži kodo';
   };
   $('#profCopy').onclick = () => copyText(fmtCode(profile.code), 'Koda kopirana');
+  bindPushRow();
   $('#profOut').onclick = logout;
   $('#profSave').onclick = async () => {
     const name = $('#profName').value.trim();
@@ -205,9 +208,10 @@ async function logout() {
     try { await pushPlan(); }
     catch (e) { if (!confirm('Zadnje spremembe osebnega načrta še niso shranjene v bazo (ni povezave). Se vseeno odjavim in jih izgubim?')) return; }
   }
+  await Promise.race([pushDisable().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
   clearTimeout(planTimer);
   profile.code = null; cloud.token = null; // odgovori, ki so še na poti, ne smejo ničesar več zapisati
-  Object.keys(localStorage).filter(k => [PROFILE_KEY, GROUP_KEY, STORE_KEY, 'rebirth-name'].includes(k) || k.startsWith('rebirth-chat-read-'))
+  Object.keys(localStorage).filter(k => [PROFILE_KEY, GROUP_KEY, STORE_KEY, PUSH_KEY, 'rebirth-name'].includes(k) || k.startsWith('rebirth-chat-read-'))
     .forEach(k => localStorage.removeItem(k));
   location.reload();
 }
