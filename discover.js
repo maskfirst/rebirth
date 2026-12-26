@@ -245,7 +245,7 @@ function discResults() {
     const im = imgAttrs(d, 'strong');
     return `<button class="dcard ${im.cls}" data-dest="${d.id}" ${im.attrs}>
       <span class="dcard-emoji">${d.emoji}</span>
-      ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">${votesText(prop)}</span>` : ''}
+      ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag ring-tag">${voteRing(activeVotes(prop).length)}</span>` : ''}
       <span class="dcard-title">${esc(d.name)}</span>
       <span class="dcard-sub">~${destCost(d)} € · ${wayText(d)}</span>
     </button>`;
@@ -378,9 +378,10 @@ function renderDest(id, m) {
       </div>
       ${inGroup() ? (() => {
         const p = (state.trips[m].proposals || []).find(x => x.dest_id === d.id);
+        if (state.trips[m].dest) return `<p class="section-footer">${MONTHS[m]} je že potrjen: ${esc(state.trips[m].dest)}. Izberi drug mesec.</p>`;
         const n = members().length, votes = p ? activeVotes(p) : [], mine = votes.includes(myId()), mon = MONTHS[m].toLowerCase();
-        return `<button class="big-btn" id="proposeDest" ${mine ? 'disabled' : ''}>${mine ? `✓ Si za (${votes.length} od ${n})` : p ? `Strinjam se za ${mon}` : `Predlagaj za ${mon}`}</button>
-          <p class="section-footer">${n > 1 ? 'Vsi v skupini dobijo predlog. Izbrana je, ko se strinjajo vsi.' : 'Si edini član skupine, zato bo takoj izbrana.'}</p>`;
+        return `<button class="big-btn" id="proposeDest" ${mine ? 'disabled' : ''}>${mine ? '✓ Si za' : p ? `Strinjam se za ${mon}` : `Predlagaj za ${mon}`}</button>
+          <p class="section-footer">${n > 1 ? 'Vsi v skupini dobijo predlog. Potrdi se sam, ko se strinjajo vsi.' : 'Potrdi se, ko se pridružijo prijatelji in se strinjate vsi.'}</p>`;
       })() : `<button class="big-btn" id="addDest">Dodaj v ${MONTHS[m].toLowerCase()}</button>`}
     </div>`;
 
@@ -416,7 +417,9 @@ function tripReservation(trip, m) {
   const d = trip.destId && destById(trip.destId);
   if (!d) return '';
   const people = Math.max(1, trip.people);
-  const w = weekendFor(m, d.nights, trip.date);
+  // Potrjen vikend skupine se začne v petek; za eno noč je prihod v soboto
+  const sat = inGroup() && d.nights < 2 && trip.date && saturdayOf(trip.date);
+  const w = weekendFor(m, d.nights, sat ? iso(sat) : trip.date);
   return `<div class="section-header">Rezerviraj · ${esc(d.name)}</div>
     <div class="list with-icons">${bookingLinks(d, w, people)}</div>
     <p class="section-footer">${bookingFooter(w, people)} Okvirna ocena: ~${destCost(d)} € na osebo.</p>`;

@@ -99,8 +99,8 @@ function heroHTML() {
   const i = nextIdx(), t = state.trips[i], prop = !t.dest && topProposal(t);
   const d = t.dest ? destById(t.destId) : prop ? destById(prop.dest_id) : featuredFor(i);
   const name = t.dest || (prop ? prop.dest_name : d ? d.name : 'Izberi destinacijo');
-  const eyebrow = t.dest ? `Naslednja pot · ${fmtDate(t.date) || MONTHS[i]}`
-    : prop ? `Predlog skupine · ${MONTHS[i]} · ${votesText(prop)}` : `Predlog · ${MONTHS[i]}`;
+  const eyebrow = t.dest ? `Naslednja pot · ${(inGroup() ? tripDays(t) : fmtDate(t.date)) || MONTHS[i]}`
+    : prop ? `Predlog skupine · ${MONTHS[i]}` : `Predlog · ${MONTHS[i]}`;
   const foot = t.expenses.length ? `<b>${eur0(perPerson(t))}</b> na osebo` : d ? `<b>~${destCost(d)} €</b> na osebo` : '';
   const im = d ? imgAttrs(d, 'strong') : { cls: 'no-img', attrs: 'style="background:linear-gradient(135deg, var(--indigo), var(--blue))"' };
   const act = t.dest || prop || !d ? `data-open="${i}"` : `data-suggest="${d.id}" data-month="${i}"`;
@@ -150,8 +150,8 @@ function viewYear() {
     const prop = !t.dest && topProposal(t), more = prop ? t.proposals.length - 1 : 0;
     return `<button class="month ${t.dest ? 'set' : prop ? 'prop-only' : ''} ${im.cls}" data-open="${i}" ${im.attrs}>
       <span class="month-name">${MONTHS[i].slice(0, 3)}</span>
-      ${t.done ? CHECK : ''}
-      ${prop ? `<span class="month-prop"><span class="month-dest">${esc(prop.dest_name)}</span><small>Predlog · ${votesText(prop)}${more ? ` · +${more}` : ''}</small></span>`
+      ${t.done ? CHECK : prop ? voteRing(activeVotes(prop).length) : inGroup() && t.dest ? voteRing(members().length, true) : ''}
+      ${prop ? `<span class="month-prop"><span class="month-dest">${esc(prop.dest_name)}</span><small>Predlog${more ? ` · +${more}` : ''}</small></span>`
         : `<span class="month-dest">${t.dest ? esc(t.dest) : '+'}</span>`}
     </button>`;
   }).join('');
@@ -351,7 +351,7 @@ function openSheet(i) {
       <div class="list">
         ${group ? `<div class="row field"><label>Destinacija</label><span class="fchosen" id="fChosen">${esc(draft.dest) || 'Še ni izbrana'}</span></div>`
           : `<div class="row field"><label>Destinacija</label><input id="fDest" placeholder="npr. Trst" value="${esc(draft.dest)}"></div>`}
-        <div class="row field"><label>Datum</label><input id="fDate" type="date" min="${YEAR}-${String(i + 1).padStart(2, '0')}-01" max="${YEAR}-${String(i + 1).padStart(2, '0')}-31" value="${esc(draft.date)}"></div>
+        ${group ? `<div class="row field"><label>Datum</label><span class="fchosen" id="fDay">${tripDays(draft) || 'Še ni izbran'}</span></div>` : `<div class="row field"><label>Datum</label><input id="fDate" type="date" min="${YEAR}-${String(i + 1).padStart(2, '0')}-01" max="${YEAR}-${String(i + 1).padStart(2, '0')}-31" value="${esc(draft.date)}"></div>`}
         ${group ? `<div class="row field"><label>Oseb</label><span style="flex:1;text-align:right;color:var(--label2)">${draft.people} (vsi člani)</span></div>`
           : `<div class="row field"><label>Oseb</label><span style="flex:1;text-align:right;color:var(--label2)" id="pplVal">${draft.people}</span>
           <span class="stepper"><button id="pplMinus">−</button><button id="pplPlus">+</button></span></div>`}
@@ -389,7 +389,7 @@ function openSheet(i) {
     const d = draft.destId && destById(draft.destId);
     if (d && d.name !== draft.dest) { draft.destId = ''; refreshRes(); }
   };
-  $('#fDate').oninput = e => { draft.date = e.target.value; refreshRes(); drawWeekends(); };
+  if (!group) $('#fDate').oninput = e => { draft.date = e.target.value; refreshRes(); };
   if ($('#goDiscover')) $('#goDiscover').onclick = () => {
     const m = draftIdx; closeSheet(); disc.month = m; go('discover');
   };

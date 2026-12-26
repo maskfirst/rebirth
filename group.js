@@ -11,6 +11,7 @@ const ERRORS = {
   group_full: 'Skupina je polna (največ 20 članov).',
   invalid_token: 'Nisi več član te skupine.',
   name_taken: 'To ime je že zasedeno. Izberi drugo.',
+  locked: 'Že potrjeno, zato ni več mogoče spremeniti.',
   invalid_profile: 'Profila s to kodo ni. Preveri kodo.',
 };
 
@@ -163,7 +164,11 @@ async function uploadSolo(token) {
   const p = { p_token: token };
   for (let m = 0; m < 12; m++) {
     const t = personalTrips()[m];
-    if (t.dest || t.date || t.done)
+    if (!t.done) { // še ne opravljeno: postane predlog, da se strinjajo tudi ostali
+      if (t.dest) await rpc('propose', { ...p, p_month: m, p_dest_id: t.destId || ('x:' + t.dest.toLowerCase()).slice(0, 40), p_dest_name: t.dest });
+      const sat = t.date && saturdayOf(t.date);
+      if (sat && sat.getFullYear() === YEAR) await rpc('set_weekend', { ...p, p_sat: iso(sat), p_on: true });
+    } else
       await rpc('update_trip', { ...p, p_month: m, p_dest: t.dest, p_dest_id: t.destId || '', p_date: t.date || null, p_done: t.done });
     for (const e of t.expenses)
       await rpc('add_expense', { ...p, p_month: m, p_cat: e.cat, p_amount: +e.amount, p_note: e.note || '', p_paid_by: null });
@@ -174,7 +179,7 @@ async function uploadSolo(token) {
 /* ---------- Shranjevanje vikenda v skupini ---------- */
 async function saveGroupTrip(m, orig, d) {
   const p = { p_token: cloud.token, p_month: m };
-  if (orig.date !== d.date || orig.done !== d.done) await rpc('set_trip_plan', { ...p, p_date: d.date || null, p_done: d.done });
+  if (orig.done !== d.done) await rpc('set_trip_plan', { ...p, p_date: d.date || null, p_done: d.done });
   const keep = new Set(d.expenses.map(e => e.id).filter(Boolean));
   for (const e of orig.expenses) if (!keep.has(e.id)) await rpc('delete_expense', { p_token: cloud.token, p_id: e.id });
   for (const e of d.expenses) if (!e.id)
@@ -190,10 +195,16 @@ function saturdays(m) {
   for (; d.getMonth() === m; d.setDate(d.getDate() + 7)) out.push(new Date(d));
   return out;
 }
-/* Prvi dan poti: petek, za eno noč (ali če je petek še v prejšnjem mesecu) sobota */
-function weekendStart(sat) {
-  const d = draft.destId && destById(draft.destId), fri = shiftDay(sat, -1);
-  return (d && d.nights < 2) || fri.getMonth() !== sat.getMonth() ? sat : fri;
+/* Sobota vikenda, v katerega spada datum (petek–nedelja), sicer null */
+function saturdayOf(date) {
+  const d = new Date(date + 'T12:00'), n = { 5: 1, 6: 0, 0: -1 }[d.getDay()];
+  return n === undefined ? null : shiftDay(d, n);
+}
+const tripDays = t => { const s = t.date && saturdayOf(t.date); return s ? weekendLabel(s) : fmtDate(t.date); };
+/* Krogec potrditev: modro se polni, zelen je, ko so potrdili vsi */
+function voteRing(k, ok = false) {
+  const n = members().length, C = 2 * Math.PI * 9, full = ok || (n > 1 && k >= n);
+  return `<svg class="vring ${full ? 'full' : ''}" viewBox="0 0 24 24" role="img" aria-label="${k} od ${n}"><circle cx="12" cy="12" r="9"/>${k ? `<circle class="p" cx="12" cy="12" r="9" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.min(1, k / n))}"/>` : ''}</svg>`;
 }
 function weekendLabel(sat) {
   const a = shiftDay(sat, -1), b = shiftDay(sat, 1), mon = x => MONTHS[x.getMonth()].toLowerCase();
@@ -201,52 +212,53 @@ function weekendLabel(sat) {
 }
 function weekendsHTML(m) {
   const all = (cloud.data.weekends || []).filter(w => { const x = memberById(w.member_id); return x && x.active !== false; });
-  const n = members().length;
-  const rows = saturdays(m).map(sat => {
+  const t = state.trips[m], n = members().length, day = t.date && saturdayOf(t.date);
+  const rows = (t.date ? (day ? [day] : []) : saturdays(m)).map(sat => {
     const key = iso(sat), who = all.filter(w => w.sat === key).map(w => w.member_id);
-    const chosen = !!draft.date && draft.date >= iso(shiftDay(sat, -1)) && draft.date <= iso(shiftDay(sat, 1));
-    if (iso(shiftDay(sat, 1)) < iso(new Date()) && !chosen) return ''; // mimo
-    const mine = who.includes(myId()), every = who.length === n;
+    if (!t.date && iso(shiftDay(sat, 1)) < iso(new Date())) return ''; // mimo
+    const mine = who.includes(myId());
     return `<div class="row day">
       <span class="row-main"><div class="row-title">${weekendLabel(sat)}</div>
-        <div class="row-sub prop-sub">${who.length ? `<span class="avs">${who.slice(0, 5).map(id => avatar(memberById(id), 'sm')).join('')}</span>` : ''}<span class="${every ? 'all-ok' : ''}">${every && n > 1 ? 'Vsi lahko' : `${who.length} od ${n}`}</span></div></span>
-      <button class="vote ${mine ? 'on' : ''}" data-free="${key}" aria-pressed="${mine}">${mine ? '✓ Lahko' : 'Lahko'}</button>
-      ${chosen ? '<span class="picked">Izbrano</span>' : `<button class="pick" data-day="${key}">Izberi</button>`}
+        ${who.length ? `<div class="row-sub prop-sub"><span class="avs">${who.slice(0, 5).map(id => avatar(memberById(id), 'sm')).join('')}</span></div>` : ''}</span>
+      ${t.date ? '<span class="picked">Potrjeno</span>' : `<button class="vote ${mine ? 'on' : ''}" data-free="${key}" aria-pressed="${mine}">${mine ? '✓ Lahko' : 'Lahko'}</button>`}
+      ${voteRing(t.date ? n : who.length, !!t.date)}
     </div>`;
   }).join('');
-  return rows ? `<div class="section-header">Kdaj lahko?</div><div class="list">${rows}</div>
-    <p class="section-footer">Označi vse vikende, ko lahko greš. Ko se ujamete, pritisni Izberi in Shrani.</p>` : '';
+  return rows ? `<div class="section-header">${t.date ? 'Datum' : 'Kdaj lahko?'}</div><div class="list">${rows}</div>
+    ${t.date ? '' : `<p class="section-footer">${n > 1 ? 'Označi vse vikende, ko lahko greš. Prvi, ki ga označite vsi, se potrdi sam in ga ni več mogoče spremeniti.' : 'Datum se potrdi, ko se pridružijo prijatelji in ga označite vsi.'}</p>`}` : '';
 }
 function drawWeekends() {
   const box = document.getElementById('dayBox');
-  if (box && draft && inGroup()) { box.innerHTML = weekendsHTML(draftIdx); bindWeekends(); }
+  if (!box || !draft || !inGroup()) return;
+  const date = state.trips[draftIdx].date;
+  if (draft.date !== date) {
+    draft.date = date;
+    $('#fDay').textContent = tripDays(draft) || 'Še ni izbran';
+    $('#resBox').innerHTML = tripReservation(draft, draftIdx);
+  }
+  box.innerHTML = weekendsHTML(draftIdx);
+  bindWeekends();
 }
 function bindWeekends() {
   document.querySelectorAll('[data-free]').forEach(b => b.onclick = async () => {
     b.disabled = true;
+    const m = draftIdx;
     try {
       await rpc('set_weekend', { p_token: cloud.token, p_sat: b.dataset.free, p_on: !b.classList.contains('on') });
       await refreshGroup();
-    } catch (e) { toast(errText(e)); }
+      if (state.trips[m].date) toast('Datum potrjen: ' + tripDays(state.trips[m]));
+    } catch (e) { toast(errText(e)); refreshGroup({ silent: true }); }
     b.disabled = false;
-  });
-  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
-    draft.date = iso(weekendStart(new Date(b.dataset.day + 'T12:00')));
-    $('#fDate').value = draft.date;
-    $('#resBox').innerHTML = tripReservation(draft, draftIdx);
-    drawWeekends();
-    toast('Izbrano. Pritisni Shrani.');
   });
 }
 
 /* ---------- Predlogi: destinacija je izbrana, ko se strinjajo vsi ---------- */
 const activeVotes = p => p.votes.filter(id => { const x = memberById(id); return x && x.active !== false; });
-const votesText = p => `${activeVotes(p).length} od ${members().length}`;
 /* Predlog z največ glasovi (pri izenačenju starejši) */
 const topProposal = t => (t.proposals || []).reduce((a, p) => !a || activeVotes(p).length > activeVotes(a).length ? p : a, null);
 function proposalsHTML(m) {
   const t = state.trips[m], n = members().length;
-  const rows = (t.proposals || []).map(p => {
+  const rows = (t.proposals || []).filter(p => !t.dest || p.dest_id === t.destId).map(p => {
     const d = destById(p.dest_id), votes = activeVotes(p);
     const mine = votes.includes(myId()), chosen = !!t.dest && t.destId === p.dest_id;
     const voters = votes.slice(0, 4).map(id => avatar(memberById(id), 'sm')).join('');
@@ -255,17 +267,19 @@ function proposalsHTML(m) {
         : '<span class="icon-sq prop-img no-img" style="background:var(--fill2)"><span class="pi-emoji">📍</span></span>'}
       <span class="row-main">
         <div class="row-title">${esc(p.dest_name)}</div>
-        <div class="row-sub prop-sub">${voters ? `<span class="avs">${voters}</span>` : ''}<span>${votes.length} od ${n}${d ? ' · ~' + destCost(d) + ' €' : ''}</span></div>
+        <div class="row-sub prop-sub">${voters ? `<span class="avs">${voters}</span>` : ''}${d ? `<span>~${destCost(d)} €</span>` : ''}</div>
       </span>
-      ${chosen ? '<span class="picked">Izbrano</span>' : `<button class="${mine ? 'vote on' : 'pick'}" data-vote="${p.id}" aria-pressed="${mine}">${mine ? '✓ Za' : 'Strinjam se'}</button>`}
+      ${chosen ? '<span class="picked">Potrjeno</span>' : `<button class="${mine ? 'vote on' : 'pick'}" data-vote="${p.id}" aria-pressed="${mine}">${mine ? '✓ Za' : 'Strinjam se'}</button>`}
+      ${voteRing(chosen ? n : votes.length, chosen)}
     </div>`;
   }).join('');
+  if (t.dest) return rows ? `<div class="section-header">Destinacija</div><div class="list">${rows}</div>` : '';
   return `<div class="section-header">Predlogi skupine</div>
     <div class="list">${rows}
       <button class="row" id="goPropose"><span class="row-main" style="color:var(--blue)">Predlagaj destinacijo</span>${CHEV}</button>
       <form class="add-row" id="ownForm"><input id="ownDest" maxlength="60" autocomplete="off" enterkeyhint="send" placeholder="ali vpiši svoj kraj" aria-label="Svoj kraj"><button class="add-btn" aria-label="Predlagaj">+</button></form>
     </div>
-    <p class="section-footer">${t.dest ? `<button class="link" id="unchoose">Ne strinjam se več</button>` : n > 1 ? `Destinacija je izbrana, ko se strinjajo vsi (${n}).` : 'Si edini član, zato predlog takoj velja.'}</p>`;
+    <p class="section-footer">${n > 1 ? 'Ko se strinjajo vsi, se predlog potrdi sam in ga ni več mogoče odstraniti. Do takrat izgine, če ni nihče več za.' : 'Predlog se potrdi, ko se pridružijo prijatelji in se strinjate vsi.'}</p>`;
 }
 
 /* Destinacije v skupini ne urejaš neposredno, zato odprto okno vedno kaže skupno stanje */
@@ -277,8 +291,8 @@ function drawProposals() {
   const moved = draft.destId !== t.destId || draft.dest !== t.dest;
   draft.dest = t.dest; draft.destId = t.destId;
   box.innerHTML = proposalsHTML(draftIdx);
-  $('#ownDest').value = text;
-  if (focused) $('#ownDest').focus({ preventScroll: true });
+  if ($('#ownDest')) $('#ownDest').value = text;
+  if (focused && $('#ownDest')) $('#ownDest').focus({ preventScroll: true });
   bindProposals(); hydrateImages(box);
   if (moved) {
     $('#fChosen').textContent = t.dest || 'Še ni izbrana';
@@ -290,10 +304,11 @@ function bindProposals() {
   document.querySelectorAll('[data-vote]').forEach(b => b.onclick = async () => {
     b.disabled = true;
     const m = draftIdx;
-    try { await rpc('toggle_vote', { p_token: cloud.token, p_proposal_id: b.dataset.vote }); await refreshGroup(); if (state.trips[m].dest) toast('Vsi ste za: ' + state.trips[m].dest); }
-    catch (e) { toast(errText(e)); }
+    try { await rpc('toggle_vote', { p_token: cloud.token, p_proposal_id: b.dataset.vote }); await refreshGroup(); if (state.trips[m].dest) toast('Potrjeno: ' + state.trips[m].dest); }
+    catch (e) { toast(e.message === 'not_found' ? 'Tega predloga ni več.' : errText(e)); refreshGroup({ silent: true }); }
     b.disabled = false;
   });
+  if (!$('#ownForm')) return; // potrjeno
   $('#goPropose').onclick = () => { const m = draftIdx; closeSheet(); disc.month = m; go('discover'); };
   $('#ownForm').onsubmit = async e => {
     e.preventDefault();
@@ -303,20 +318,13 @@ function bindProposals() {
     $('#ownDest').value = '';
     if (!await propose(draftIdx, d ? d.id : ('x:' + name.toLowerCase()).slice(0, 40), d ? d.name : name) && $('#ownDest')) $('#ownDest').value = name;
   };
-  const un = document.getElementById('unchoose');
-  if (un) un.onclick = async () => {
-    const m = draftIdx, name = state.trips[m].dest;
-    if (!confirm(`Se ne strinjaš več? ${name} ne bo več izbrana in gre nazaj med predloge.`)) return;
-    try { await rpc('unchoose', { p_token: cloud.token, p_month: m }); await refreshGroup(); toast('Vrnjeno med predloge'); }
-    catch (e) { toast(errText(e)); }
-  };
 }
 
 async function propose(m, id, name) {
   try {
     await rpc('propose', { p_token: cloud.token, p_month: m, p_dest_id: id, p_dest_name: name });
     await refreshGroup();
-    toast(state.trips[m].dest && state.trips[m].destId === id ? 'Vsi ste za: ' + name : `Predlagano za ${MONTHS[m].toLowerCase()}`);
+    toast(state.trips[m].dest && state.trips[m].destId === id ? 'Potrjeno: ' + name : `Predlagano za ${MONTHS[m].toLowerCase()}`);
     return true;
   } catch (e) { toast(errText(e)); return false; }
 }
