@@ -1,6 +1,6 @@
 // Preprost offline cache za Rebirth.
 // OB VSAKI OBJAVI: povečaj VERSION tukaj in ?v=… v index.html (ista številka).
-const VERSION = 17;
+const VERSION = 18;
 const CACHE = 'rebirth-v' + VERSION;
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png',
   ...['styles.css', 'destinations.js', 'world.js', 'images.js', 'discover.js', 'group.js', 'profile.js', 'chat.js', 'live.js', 'push.js', 'app.js'].map(f => `./${f}?v=${VERSION}`)];
@@ -38,16 +38,16 @@ self.addEventListener('push', e => {
     const wins = await self.clients.matchAll({ type: 'window' });
     if (!/iPhone|iPad|Macintosh/.test(self.navigator.userAgent) && wins.some(w => w.focused)) return;
     await self.registration.showNotification(n.title || 'Rebirth', {
-      body: n.body || 'Novo v skupini', icon: './icon-192.png', tag: n.tag || 'rebirth', renotify: true, data: { go: n.go || 'chat', g: n.g || '' },
+      body: n.body || 'Novo v skupini', icon: './icon-192.png', tag: n.tag || 'rebirth', renotify: true, data: { go: n.go || 'chat', g: n.g || '', m: n.m ?? '' },
     });
   })());
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const { go: where = 'chat', g = '' } = e.notification.data || {};
+  const { go: where = 'chat', g = '', m = '' } = e.notification.data || {};
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window' });
-    if (wins.length) { await wins[0].focus(); wins[0].postMessage({ go: where, g }); }
-    else await self.clients.openWindow('./index.html#go=' + where + '&g=' + g);
+    if (wins.length) { await wins[0].focus(); wins[0].postMessage({ go: where, g, m }); }
+    else await self.clients.openWindow('./index.html#go=' + where + '&g=' + g + '&m=' + m);
   })());
 });

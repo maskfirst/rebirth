@@ -673,3 +673,11 @@ body.chat-mode .view { animation: none !important; }
 .day { gap: 8px; }
 .day .prop-sub { min-height: 22px; }
 .all-ok { color: var(--green); font-weight: 600; }
+
+.fchosen { flex: 1; min-width: 0; text-align: right; color: var(--label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ownForm input { text-align: left; }
+
+/* Mesec s predlogom: brez slike, da se loči od izbranega */
+.month-prop { min-width: 0; max-width: 100%; }
+.month.prop-only .month-dest { font-size: 13px; font-weight: 600; color: var(--label); }
+.month-prop small { display: block; margin-top: 3px; font-size: 11px; color: var(--label2); white-space: nowrap; }

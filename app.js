@@ -96,11 +96,11 @@ function heroHTML() {
   if (state.trips.every(t => t.done)) return `
     <button class="feature" data-go="stories" style="background:linear-gradient(135deg, var(--pink), var(--orange))">
       <span class="feature-eyebrow">12 od 12</span><span class="feature-title">Leto popolnih zgodb 🎉</span></button>`;
-  const i = nextIdx(), t = state.trips[i], prop = !t.dest && (t.proposals || [])[0];
+  const i = nextIdx(), t = state.trips[i], prop = !t.dest && topProposal(t);
   const d = t.dest ? destById(t.destId) : prop ? destById(prop.dest_id) : featuredFor(i);
   const name = t.dest || (prop ? prop.dest_name : d ? d.name : 'Izberi destinacijo');
   const eyebrow = t.dest ? `Naslednja pot · ${fmtDate(t.date) || MONTHS[i]}`
-    : prop ? `👍 ${plural(t.proposals.length, 'predlog', 'predloga', 'predlogi', 'predlogov')} · ${MONTHS[i]}` : `Predlog · ${MONTHS[i]}`;
+    : prop ? `Predlog skupine · ${MONTHS[i]} · ${votesText(prop)}` : `Predlog · ${MONTHS[i]}`;
   const foot = t.expenses.length ? `<b>${eur0(perPerson(t))}</b> na osebo` : d ? `<b>~${destCost(d)} €</b> na osebo` : '';
   const im = d ? imgAttrs(d, 'strong') : { cls: 'no-img', attrs: 'style="background:linear-gradient(135deg, var(--indigo), var(--blue))"' };
   const act = t.dest || prop || !d ? `data-open="${i}"` : `data-suggest="${d.id}" data-month="${i}"`;
@@ -147,11 +147,12 @@ function viewYear() {
   const tiles = state.trips.map((t, i) => {
     const d = t.dest && destById(t.destId);
     const im = d ? imgAttrs(d, 'strong') : { cls: '', attrs: '' };
-    const props = (t.proposals || []).length;
-    return `<button class="month ${t.dest ? 'set' : ''} ${im.cls}" data-open="${i}" ${im.attrs}>
+    const prop = !t.dest && topProposal(t), more = prop ? t.proposals.length - 1 : 0;
+    return `<button class="month ${t.dest ? 'set' : prop ? 'prop-only' : ''} ${im.cls}" data-open="${i}" ${im.attrs}>
       <span class="month-name">${MONTHS[i].slice(0, 3)}</span>
       ${t.done ? CHECK : ''}
-      <span class="month-dest">${t.dest ? esc(t.dest) : props ? `👍 ${props}` : '+'}</span>
+      ${prop ? `<span class="month-prop"><span class="month-dest">${esc(prop.dest_name)}</span><small>Predlog · ${votesText(prop)}${more ? ` · +${more}` : ''}</small></span>`
+        : `<span class="month-dest">${t.dest ? esc(t.dest) : '+'}</span>`}
     </button>`;
   }).join('');
   return `${backBtn}<h1 class="large-title">Moji vikendi</h1>
@@ -348,15 +349,16 @@ function openSheet(i) {
     <div class="sheet-body">
       <div class="section-header" style="margin-top:8px">Vikend</div>
       <div class="list">
-        <div class="row field"><label>Destinacija</label><input id="fDest" placeholder="npr. Trst" value="${esc(draft.dest)}"></div>
+        ${group ? `<div class="row field"><label>Destinacija</label><span class="fchosen" id="fChosen">${esc(draft.dest) || 'Še ni izbrana'}</span></div>`
+          : `<div class="row field"><label>Destinacija</label><input id="fDest" placeholder="npr. Trst" value="${esc(draft.dest)}"></div>`}
         <div class="row field"><label>Datum</label><input id="fDate" type="date" min="${YEAR}-${String(i + 1).padStart(2, '0')}-01" max="${YEAR}-${String(i + 1).padStart(2, '0')}-31" value="${esc(draft.date)}"></div>
         ${group ? `<div class="row field"><label>Oseb</label><span style="flex:1;text-align:right;color:var(--label2)">${draft.people} (vsi člani)</span></div>`
           : `<div class="row field"><label>Oseb</label><span style="flex:1;text-align:right;color:var(--label2)" id="pplVal">${draft.people}</span>
           <span class="stepper"><button id="pplMinus">−</button><button id="pplPlus">+</button></span></div>`}
       </div>
 
-      ${group ? `<div id="dayBox">${weekendsHTML(i)}</div>
-      <div id="propBox">${proposalsHTML(i)}</div>` : ''}
+      ${group ? `<div id="propBox">${proposalsHTML(i)}</div>
+      <div id="dayBox">${weekendsHTML(i)}</div>` : ''}
 
       <div id="resBox">${tripReservation(draft, i)}</div>
       ${draft.dest || group ? '' : `<p class="section-footer">Ne veš, kam? <button class="link" id="goDiscover">Odkrij destinacije</button></p>`}
@@ -382,7 +384,7 @@ function openSheet(i) {
   if (group) { bindProposals(); bindWeekends(); hydrateImages(sh); }
 
   const refreshRes = () => { $('#resBox').innerHTML = tripReservation(draft, draftIdx); };
-  $('#fDest').oninput = e => {
+  if (!group) $('#fDest').oninput = e => {
     draft.dest = e.target.value;
     const d = draft.destId && destById(draft.destId);
     if (d && d.name !== draft.dest) { draft.destId = ''; refreshRes(); }

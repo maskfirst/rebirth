@@ -98,9 +98,8 @@ async function refreshGroup({ silent = false } = {}) {
 function liveRerender() {
   if (tab === 'chat') { drawMessages(); updateChatBadge(); } // ne podiraj sporočila, ki ga pišeš
   else render();
-  if (draft) drawWeekends();
-  const box = document.getElementById('propBox');
-  if (box && draft) { box.innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages(box); }
+  drawProposals();
+  drawWeekends();
 }
 
 /* ---------- Več skupin ---------- */
@@ -175,8 +174,7 @@ async function uploadSolo(token) {
 /* ---------- Shranjevanje vikenda v skupini ---------- */
 async function saveGroupTrip(m, orig, d) {
   const p = { p_token: cloud.token, p_month: m };
-  if (orig.dest !== d.dest || orig.destId !== d.destId || orig.date !== d.date || orig.done !== d.done)
-    await rpc('update_trip', { ...p, p_dest: d.dest, p_dest_id: d.destId || '', p_date: d.date || null, p_done: d.done });
+  if (orig.date !== d.date || orig.done !== d.done) await rpc('set_trip_plan', { ...p, p_date: d.date || null, p_done: d.done });
   const keep = new Set(d.expenses.map(e => e.id).filter(Boolean));
   for (const e of orig.expenses) if (!keep.has(e.id)) await rpc('delete_expense', { p_token: cloud.token, p_id: e.id });
   for (const e of d.expenses) if (!e.id)
@@ -241,58 +239,92 @@ function bindWeekends() {
   });
 }
 
-/* ---------- Predlogi in glasovanje (v urejanju vikenda) ---------- */
+/* ---------- Predlogi: destinacija je izbrana, ko se strinjajo vsi ---------- */
+const activeVotes = p => p.votes.filter(id => { const x = memberById(id); return x && x.active !== false; });
+const votesText = p => `${activeVotes(p).length} od ${members().length}`;
+/* Predlog z največ glasovi (pri izenačenju starejši) */
+const topProposal = t => (t.proposals || []).reduce((a, p) => !a || activeVotes(p).length > activeVotes(a).length ? p : a, null);
 function proposalsHTML(m) {
-  const t = state.trips[m];
+  const t = state.trips[m], n = members().length;
   const rows = (t.proposals || []).map(p => {
-    const d = destById(p.dest_id);
-    const mine = p.votes.includes(myId());
-    const chosen = draft ? draft.destId === p.dest_id : t.destId === p.dest_id;
-    const voters = p.votes.map(id => avatar(memberById(id), 'sm')).join('');
+    const d = destById(p.dest_id), votes = activeVotes(p);
+    const mine = votes.includes(myId()), chosen = !!t.dest && t.destId === p.dest_id;
+    const voters = votes.slice(0, 4).map(id => avatar(memberById(id), 'sm')).join('');
     return `<div class="row prop">
       ${d ? `<span class="icon-sq prop-img ${imgAttrs(d, 'none').cls}" ${imgAttrs(d, 'none').attrs}><span class="pi-emoji">${d.emoji}</span></span>`
         : '<span class="icon-sq prop-img no-img" style="background:var(--fill2)"><span class="pi-emoji">📍</span></span>'}
       <span class="row-main">
         <div class="row-title">${esc(p.dest_name)}</div>
-        <div class="row-sub prop-sub"><span class="avs">${voters}</span>${esc(memberName(p.proposed_by))} predlaga${d ? ' · ~' + destCost(d) + ' €' : ''}</div>
+        <div class="row-sub prop-sub">${voters ? `<span class="avs">${voters}</span>` : ''}<span>${votes.length} od ${n}${d ? ' · ~' + destCost(d) + ' €' : ''}</span></div>
       </span>
-      <button class="vote ${mine ? 'on' : ''}" data-vote="${p.id}" aria-label="Glasuj">👍 ${p.votes.length}</button>
-      ${chosen ? '<span class="picked">Izbrano</span>' : `<button class="pick" data-pick="${p.id}">Izberi</button>`}
+      ${chosen ? '<span class="picked">Izbrano</span>' : `<button class="${mine ? 'vote on' : 'pick'}" data-vote="${p.id}" aria-pressed="${mine}">${mine ? '✓ Za' : 'Strinjam se'}</button>`}
     </div>`;
   }).join('');
   return `<div class="section-header">Predlogi skupine</div>
-    ${rows ? `<div class="list">${rows}</div>` : ''}
-    <p class="section-footer">${rows ? 'Glasuj s 👍, ko se dogovorite, pritisni Izberi.' : 'Še ni predlogov.'}
-      <button class="link" id="goPropose">Predlagaj destinacijo</button></p>`;
+    <div class="list">${rows}
+      <button class="row" id="goPropose"><span class="row-main" style="color:var(--blue)">Predlagaj destinacijo</span>${CHEV}</button>
+      <form class="add-row" id="ownForm"><input id="ownDest" maxlength="60" autocomplete="off" enterkeyhint="send" placeholder="ali vpiši svoj kraj" aria-label="Svoj kraj"><button class="add-btn" aria-label="Predlagaj">+</button></form>
+    </div>
+    <p class="section-footer">${t.dest ? `<button class="link" id="unchoose">Ne strinjam se več</button>` : n > 1 ? `Destinacija je izbrana, ko se strinjajo vsi (${n}).` : 'Si edini član, zato predlog takoj velja.'}</p>`;
+}
+
+/* Destinacije v skupini ne urejaš neposredno, zato odprto okno vedno kaže skupno stanje */
+function drawProposals() {
+  const box = document.getElementById('propBox');
+  if (!box || !draft || !inGroup()) return;
+  const own = document.getElementById('ownDest'), text = own ? own.value : '', focused = own && document.activeElement === own;
+  const t = state.trips[draftIdx];
+  const moved = draft.destId !== t.destId || draft.dest !== t.dest;
+  draft.dest = t.dest; draft.destId = t.destId;
+  box.innerHTML = proposalsHTML(draftIdx);
+  $('#ownDest').value = text;
+  if (focused) $('#ownDest').focus({ preventScroll: true });
+  bindProposals(); hydrateImages(box);
+  if (moved) {
+    $('#fChosen').textContent = t.dest || 'Še ni izbrana';
+    $('#resBox').innerHTML = tripReservation(draft, draftIdx);
+  }
 }
 
 function bindProposals() {
   document.querySelectorAll('[data-vote]').forEach(b => b.onclick = async () => {
     b.disabled = true;
-    try { await rpc('toggle_vote', { p_token: cloud.token, p_proposal_id: b.dataset.vote }); await refreshGroup(); }
-    catch (e) { toast(errText(e)); b.disabled = false; }
+    const m = draftIdx;
+    try { await rpc('toggle_vote', { p_token: cloud.token, p_proposal_id: b.dataset.vote }); await refreshGroup(); if (state.trips[m].dest) toast('Vsi ste za: ' + state.trips[m].dest); }
+    catch (e) { toast(errText(e)); }
+    b.disabled = false;
   });
-  document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
-    const p = state.trips[draftIdx].proposals.find(x => x.id === b.dataset.pick);
-    const d = destById(p.dest_id);
-    draft.dest = p.dest_name; draft.destId = p.dest_id;
-    if (!draft.date && d) draft.date = weekendFor(draftIdx, d.nights, '').ci;
-    $('#fDest').value = draft.dest; $('#fDate').value = draft.date; drawWeekends();
-    $('#resBox').innerHTML = tripReservation(draft, draftIdx);
-    $('#propBox').innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages($('#propBox'));
-    toast('Izbrano. Pritisni Shrani.');
-  });
-  const gp = document.getElementById('goPropose');
-  if (gp) gp.onclick = () => { const m = draftIdx; closeSheet(); disc.month = m; go('discover'); };
+  $('#goPropose').onclick = () => { const m = draftIdx; closeSheet(); disc.month = m; go('discover'); };
+  $('#ownForm').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('#ownDest').value.trim();
+    if (!name) return $('#ownDest').focus();
+    const d = DESTINATIONS.find(x => x.name.toLowerCase() === name.toLowerCase());
+    $('#ownDest').value = '';
+    if (!await propose(draftIdx, d ? d.id : ('x:' + name.toLowerCase()).slice(0, 40), d ? d.name : name) && $('#ownDest')) $('#ownDest').value = name;
+  };
+  const un = document.getElementById('unchoose');
+  if (un) un.onclick = async () => {
+    const m = draftIdx, name = state.trips[m].dest;
+    if (!confirm(`Se ne strinjaš več? ${name} ne bo več izbrana in gre nazaj med predloge.`)) return;
+    try { await rpc('unchoose', { p_token: cloud.token, p_month: m }); await refreshGroup(); toast('Vrnjeno med predloge'); }
+    catch (e) { toast(errText(e)); }
+  };
 }
 
-async function proposeDest(d, m) {
+async function propose(m, id, name) {
   try {
-    await rpc('propose', { p_token: cloud.token, p_month: m, p_dest_id: d.id, p_dest_name: d.name });
+    await rpc('propose', { p_token: cloud.token, p_month: m, p_dest_id: id, p_dest_name: name });
     await refreshGroup();
-    closeSheet();
-    toast(`Predlagano za ${MONTHS[m].toLowerCase()} 👍`);
-  } catch (e) { toast(errText(e)); }
+    toast(state.trips[m].dest && state.trips[m].destId === id ? 'Vsi ste za: ' + name : `Predlagano za ${MONTHS[m].toLowerCase()}`);
+    return true;
+  } catch (e) { toast(errText(e)); return false; }
+}
+async function proposeDest(d, m, btn) {
+  btn.disabled = true;
+  const ok = await propose(m, d.id, d.name);
+  if (!btn.isConnected) return; // medtem je odprto že drugo okno
+  if (ok) closeSheet(); else btn.disabled = false;
 }
 
 /* ---------- Poravnava: kdo komu dolguje ---------- */
@@ -485,7 +517,7 @@ async function startApp() {
   } else {
     if (cloud.token && cloud.data) { applyServer(cloud.data); liveSync(); } // takoj iz predpomnilnika, nato osveži
     enterApp();
-    if (h.get('go')) openFromNote(h.get('go'), h.get('g'));
+    if (h.get('go')) openFromNote(h.get('go'), h.get('g'), h.get('m') || '');
     syncProfile();
     pushSync();
     clearNotes();

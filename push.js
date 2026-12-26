@@ -85,15 +85,17 @@ document.addEventListener('click', async e => {
 });
 
 /* Dotik obvestila odpre pravi zavihek */
-async function openFromNote(where, g) {
+async function openFromNote(where, g, m = '') {
   if (!profile.code || !['chat', 'year'].includes(where)) return;
   if ($('#sheet').classList.contains('open')) closeSheet();
   if (tab !== where) go(where);
+  let ok = null;
   if (g && !(cloud.data && cloud.data.group.id === g)) { // obvestilo iz druge moje skupine
     if (!cloud.groups.some(x => x.id === g)) await loadGroups();
     const other = cloud.groups.find(x => x.id === g);
-    if (other) return switchGroup(other.token);
+    if (other) ok = await switchGroup(other.token);
   }
-  refreshGroup({ silent: true }).then(() => fetchMessages());
+  if (ok === null) { ok = await refreshGroup({ silent: true }); fetchMessages(); }
+  if (ok && where === 'year' && tab === 'year' && m !== '' && MONTHS[+m]) openSheet(+m); // predlog: odpri njegov mesec
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.go) openFromNote(e.data.go, e.data.g); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.go) openFromNote(e.data.go, e.data.g, e.data.m); });

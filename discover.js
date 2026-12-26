@@ -245,7 +245,7 @@ function discResults() {
     const im = imgAttrs(d, 'strong');
     return `<button class="dcard ${im.cls}" data-dest="${d.id}" ${im.attrs}>
       <span class="dcard-emoji">${d.emoji}</span>
-      ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">👍 ${prop.votes.length}</span>` : ''}
+      ${p != null ? `<span class="dcard-tag">${MONTHS[p].slice(0, 3)}</span>` : prop ? `<span class="dcard-tag">${votesText(prop)}</span>` : ''}
       <span class="dcard-title">${esc(d.name)}</span>
       <span class="dcard-sub">~${destCost(d)} € · ${wayText(d)}</span>
     </button>`;
@@ -372,15 +372,15 @@ function renderDest(id, m) {
       <div class="list with-icons">${bookingLinks(d, w, people)}</div>
       <p class="section-footer">${bookingFooter(w, people)}</p>
 
-      <div class="section-header">Dodaj v načrt</div>
+      <div class="section-header">${inGroup() ? 'Predlagaj skupini' : 'Dodaj v načrt'}</div>
       <div class="list">
         <div class="row field"><label>Mesec</label><select id="destMonth">${monthOpts}</select></div>
       </div>
       ${inGroup() ? (() => {
         const p = (state.trips[m].proposals || []).find(x => x.dest_id === d.id);
-        return `<button class="big-btn" id="proposeDest" ${p ? 'disabled' : ''}>${p ? `👍 Že predlagano (${p.votes.length})` : `👍 Predlagaj skupini za ${MONTHS[m].toLowerCase()}`}</button>
-          <button class="big-btn secondary" id="addDest">Takoj dodaj v ${MONTHS[m].toLowerCase()}</button>
-          <p class="section-footer">Predlog vidijo vsi v skupini in zanj glasujejo.</p>`;
+        const n = members().length, votes = p ? activeVotes(p) : [], mine = votes.includes(myId()), mon = MONTHS[m].toLowerCase();
+        return `<button class="big-btn" id="proposeDest" ${mine ? 'disabled' : ''}>${mine ? `✓ Si za (${votes.length} od ${n})` : p ? `Strinjam se za ${mon}` : `Predlagaj za ${mon}`}</button>
+          <p class="section-footer">${n > 1 ? 'Vsi v skupini dobijo predlog. Izbrana je, ko se strinjajo vsi.' : 'Si edini član skupine, zato bo takoj izbrana.'}</p>`;
       })() : `<button class="big-btn" id="addDest">Dodaj v ${MONTHS[m].toLowerCase()}</button>`}
     </div>`;
 
@@ -391,24 +391,16 @@ function renderDest(id, m) {
     renderDest(id, +e.target.value);
     sheet.querySelector('.sheet-body').scrollTop = y;
   };
-  document.getElementById('addDest').onclick = () => addDestToMonth(d, m, w);
+  const ab = document.getElementById('addDest');
+  if (ab) ab.onclick = () => addDestToMonth(d, m, w);
   const pb = document.getElementById('proposeDest');
-  if (pb) pb.onclick = () => { pb.disabled = true; proposeDest(d, m); };
+  if (pb) pb.onclick = () => proposeDest(d, m, pb);
 }
 
 async function addDestToMonth(d, m, w) {
   const t = state.trips[m];
   if (t.dest && t.destId !== d.id &&
       !confirm(`${MONTHS[m]} že ima destinacijo "${t.dest}". Jo zamenjam z "${d.name}"?`)) return;
-  if (inGroup()) {
-    try {
-      await rpc('update_trip', { p_token: cloud.token, p_month: m, p_dest: d.name, p_dest_id: d.id, p_date: t.date || w.ci, p_done: t.done });
-      await refreshGroup();
-      closeSheet(); disc.month = m; render();
-      toast(`${d.name} → ${MONTHS[m].toLowerCase()}`);
-    } catch (e) { toast(errText(e)); }
-    return;
-  }
   t.dest = d.name;
   t.destId = d.id;
   if (!t.date) t.date = w.ci;
