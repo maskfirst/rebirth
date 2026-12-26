@@ -134,19 +134,28 @@ function weekendFor(m, nights, date) {
 }
 
 /* ---------- Povezave za rezervacijo ---------- */
+/* Termin za rezervacijo. Potrjen vikend skupine je natanko petek–nedelja, daljša potovanja se v petek začnejo. */
+function stayFor(m, d, date) {
+  const sat = inGroup() && date && saturdayOf(date);
+  if (!sat) return weekendFor(m, d.nights, date);
+  const fri = shiftDay(sat, -1);
+  return { ci: iso(fri), co: iso(shiftDay(fri, d.nights > 3 ? d.nights : 2)) };
+}
+/* Do 4 osebe skupaj v enem stanovanju, nato ena enota na vsake 4 */
+const roomsFor = people => Math.max(1, Math.ceil(people / 4));
 function bookingLinks(d, w, people) {
   const q = encodeURIComponent(d.query);
   const o = origin();
   const from = encodeURIComponent(o.id === 'gps' ? `${o.lat},${o.lng}` : `${o.name}, Slovenija`);
-  const rooms = Math.max(1, Math.ceil(people / 2));
+  const rooms = roomsFor(people);
   const links = [
     { name: 'Booking.com', sub: 'Hoteli in apartmaji', bg: '#003580', mark: 'B',
       url: `https://www.booking.com/searchresults.html?ss=${q}&checkin=${w.ci}&checkout=${w.co}&group_adults=${people}&no_rooms=${rooms}&group_children=0` },
     { name: 'Airbnb', sub: 'Stanovanja za skupino', bg: '#FF385C', mark: 'A',
-      url: `https://www.airbnb.com/s/${q}/homes?checkin=${w.ci}&checkout=${w.co}&adults=${people}` },
+      url: `https://www.airbnb.com/s/${q}/homes?checkin=${w.ci}&checkout=${w.co}&adults=${people}${rooms > 1 ? `&min_bedrooms=${rooms}` : ''}` },
     d.flight ? { name: 'Google Flights', sub: `Poleti za ${d.name}`, bg: '#4285F4', mark: '✈︎',
       url: `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights to ${d.query} from Ljubljana on ${w.ci} through ${w.co}`)}` }
-    : { name: 'Pot z Google Maps', sub: `${o.name} → ${d.name} · ~${fmtHours(route(d).hours)}`, bg: '#34C759', mark: '➜',
+    : { name: 'Pot z Google Maps', sub: `${o.name} → ${d.name}${d.lat == null ? '' : ` · ~${fmtHours(route(d).hours)}`}`, bg: '#34C759', mark: '➜',
       url: `https://www.google.com/maps/dir/?api=1&origin=${from}&destination=${q}&travelmode=driving` },
   ];
   return links.map(l => `<a class="row" href="${l.url}" target="_blank" rel="noopener">
@@ -156,9 +165,11 @@ function bookingLinks(d, w, people) {
     </a>`).join('');
 }
 
-function bookingFooter(w, people) {
+function bookingFooter(w, people, date) {
   const f = s => new Date(s + 'T12:00').toLocaleDateString('sl-SI', { day: 'numeric', month: 'numeric' });
-  return `Odpre se iskanje za ${f(w.ci)}–${f(w.co)}, ${people} ${people === 1 ? 'oseba' : people === 2 ? 'osebi' : people < 5 ? 'osebe' : 'oseb'}.`;
+  const r = roomsFor(people);
+  const who = `${people} ${people === 1 ? 'oseba' : people === 2 ? 'osebi' : people < 5 ? 'osebe' : 'oseb'}, ${r} ${r === 1 ? 'soba ali stanovanje' : r === 2 ? 'sobi' : r < 5 ? 'sobe' : 'sob'}`;
+  return `Iskanje: ${f(w.ci)} – ${f(w.co)}, ${who}.${date ? '' : ' Datum še ni izbran, zato je ta samo za primer.'}`;
 }
 
 /* ---------- Pogled ---------- */
@@ -317,8 +328,8 @@ function openDest(id, m) {
 function renderDest(id, m) {
   const d = destById(id);
   const trip = state.trips[m];
-  const people = trip.people > 1 ? trip.people : 2;
-  const w = weekendFor(m, d.nights, trip.date);
+  const people = Math.max(1, trip.people);
+  const w = stayFor(m, d, trip.date);
   const r = route(d);
   const total = destCost(d);
   const pct = total / limit() * 100;
@@ -370,7 +381,7 @@ function renderDest(id, m) {
 
       <div class="section-header">Rezerviraj</div>
       <div class="list with-icons">${bookingLinks(d, w, people)}</div>
-      <p class="section-footer">${bookingFooter(w, people)}</p>
+      <p class="section-footer">${bookingFooter(w, people, trip.date)}</p>
 
       <div class="section-header">${inGroup() ? 'Predlagaj skupini' : 'Dodaj v načrt'}</div>
       <div class="list">
@@ -414,15 +425,14 @@ async function addDestToMonth(d, m, w) {
 
 /* Rezervacijski del v urejanju vikenda (app.js) */
 function tripReservation(trip, m) {
-  const d = trip.destId && destById(trip.destId);
+  const known = trip.destId && destById(trip.destId);
+  // Svoj kraj, ki ga je potrdila skupina, nima podatkov v bazi: iščemo po imenu
+  const d = known || (inGroup() && trip.dest ? { name: trip.dest, query: trip.dest, nights: 2 } : null);
   if (!d) return '';
-  const people = Math.max(1, trip.people);
-  // Potrjen vikend skupine se začne v petek; za eno noč je prihod v soboto
-  const sat = inGroup() && d.nights < 2 && trip.date && saturdayOf(trip.date);
-  const w = weekendFor(m, d.nights, sat ? iso(sat) : trip.date);
+  const people = Math.max(1, trip.people), w = stayFor(m, d, trip.date);
   return `<div class="section-header">Rezerviraj · ${esc(d.name)}</div>
     <div class="list with-icons">${bookingLinks(d, w, people)}</div>
-    <p class="section-footer">${bookingFooter(w, people)} Okvirna ocena: ~${destCost(d)} € na osebo.</p>`;
+    <p class="section-footer">${bookingFooter(w, people, trip.date)}${known ? ` Okvirna ocena: ~${destCost(d)} € na osebo.` : ''}</p>`;
 }
 
 /* ---------- Toast ---------- */
