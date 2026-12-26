@@ -355,7 +355,8 @@ function openSheet(i) {
           <span class="stepper"><button id="pplMinus">−</button><button id="pplPlus">+</button></span></div>`}
       </div>
 
-      ${group ? `<div id="propBox">${proposalsHTML(i)}</div>` : ''}
+      ${group ? `<div id="dayBox">${weekendsHTML(i)}</div>
+      <div id="propBox">${proposalsHTML(i)}</div>` : ''}
 
       <div id="resBox">${tripReservation(draft, i)}</div>
       ${draft.dest || group ? '' : `<p class="section-footer">Ne veš, kam? <button class="link" id="goDiscover">Odkrij destinacije</button></p>`}
@@ -378,7 +379,7 @@ function openSheet(i) {
     </div>`;
 
   renderBudgetBox();
-  if (group) { bindProposals(); hydrateImages(sh); }
+  if (group) { bindProposals(); bindWeekends(); hydrateImages(sh); }
 
   const refreshRes = () => { $('#resBox').innerHTML = tripReservation(draft, draftIdx); };
   $('#fDest').oninput = e => {
@@ -386,7 +387,7 @@ function openSheet(i) {
     const d = draft.destId && destById(draft.destId);
     if (d && d.name !== draft.dest) { draft.destId = ''; refreshRes(); }
   };
-  $('#fDate').oninput = e => { draft.date = e.target.value; refreshRes(); };
+  $('#fDate').oninput = e => { draft.date = e.target.value; refreshRes(); drawWeekends(); };
   if ($('#goDiscover')) $('#goDiscover').onclick = () => {
     const m = draftIdx; closeSheet(); disc.month = m; go('discover');
   };

@@ -98,6 +98,7 @@ async function refreshGroup({ silent = false } = {}) {
 function liveRerender() {
   if (tab === 'chat') { drawMessages(); updateChatBadge(); } // ne podiraj sporočila, ki ga pišeš
   else render();
+  if (draft) drawWeekends();
   const box = document.getElementById('propBox');
   if (box && draft) { box.innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages(box); }
 }
@@ -183,6 +184,63 @@ async function saveGroupTrip(m, orig, d) {
   if ((orig.story || '') !== (d.story || '')) await rpc('save_story', { ...p, p_text: d.story || '' });
 }
 
+/* ---------- Kdaj lahko? (vikend = datum sobote) ---------- */
+const shiftDay = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+function saturdays(m) {
+  const out = [], d = new Date(YEAR, m, 1, 12);
+  while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+  for (; d.getMonth() === m; d.setDate(d.getDate() + 7)) out.push(new Date(d));
+  return out;
+}
+/* Prvi dan poti: petek, za eno noč (ali če je petek še v prejšnjem mesecu) sobota */
+function weekendStart(sat) {
+  const d = draft.destId && destById(draft.destId), fri = shiftDay(sat, -1);
+  return (d && d.nights < 2) || fri.getMonth() !== sat.getMonth() ? sat : fri;
+}
+function weekendLabel(sat) {
+  const a = shiftDay(sat, -1), b = shiftDay(sat, 1), mon = x => MONTHS[x.getMonth()].toLowerCase();
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}.–${b.getDate()}. ${mon(b)}` : `${a.getDate()}. ${mon(a)} – ${b.getDate()}. ${mon(b)}`;
+}
+function weekendsHTML(m) {
+  const all = (cloud.data.weekends || []).filter(w => { const x = memberById(w.member_id); return x && x.active !== false; });
+  const n = members().length;
+  const rows = saturdays(m).map(sat => {
+    const key = iso(sat), who = all.filter(w => w.sat === key).map(w => w.member_id);
+    const chosen = !!draft.date && draft.date >= iso(shiftDay(sat, -1)) && draft.date <= iso(shiftDay(sat, 1));
+    if (iso(shiftDay(sat, 1)) < iso(new Date()) && !chosen) return ''; // mimo
+    const mine = who.includes(myId()), every = who.length === n;
+    return `<div class="row day">
+      <span class="row-main"><div class="row-title">${weekendLabel(sat)}</div>
+        <div class="row-sub prop-sub">${who.length ? `<span class="avs">${who.slice(0, 5).map(id => avatar(memberById(id), 'sm')).join('')}</span>` : ''}<span class="${every ? 'all-ok' : ''}">${every && n > 1 ? 'Vsi lahko' : `${who.length} od ${n}`}</span></div></span>
+      <button class="vote ${mine ? 'on' : ''}" data-free="${key}" aria-pressed="${mine}">${mine ? '✓ Lahko' : 'Lahko'}</button>
+      ${chosen ? '<span class="picked">Izbrano</span>' : `<button class="pick" data-day="${key}">Izberi</button>`}
+    </div>`;
+  }).join('');
+  return rows ? `<div class="section-header">Kdaj lahko?</div><div class="list">${rows}</div>
+    <p class="section-footer">Označi vse vikende, ko lahko greš. Ko se ujamete, pritisni Izberi in Shrani.</p>` : '';
+}
+function drawWeekends() {
+  const box = document.getElementById('dayBox');
+  if (box && draft && inGroup()) { box.innerHTML = weekendsHTML(draftIdx); bindWeekends(); }
+}
+function bindWeekends() {
+  document.querySelectorAll('[data-free]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await rpc('set_weekend', { p_token: cloud.token, p_sat: b.dataset.free, p_on: !b.classList.contains('on') });
+      await refreshGroup();
+    } catch (e) { toast(errText(e)); }
+    b.disabled = false;
+  });
+  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+    draft.date = iso(weekendStart(new Date(b.dataset.day + 'T12:00')));
+    $('#fDate').value = draft.date;
+    $('#resBox').innerHTML = tripReservation(draft, draftIdx);
+    drawWeekends();
+    toast('Izbrano. Pritisni Shrani.');
+  });
+}
+
 /* ---------- Predlogi in glasovanje (v urejanju vikenda) ---------- */
 function proposalsHTML(m) {
   const t = state.trips[m];
@@ -219,7 +277,7 @@ function bindProposals() {
     const d = destById(p.dest_id);
     draft.dest = p.dest_name; draft.destId = p.dest_id;
     if (!draft.date && d) draft.date = weekendFor(draftIdx, d.nights, '').ci;
-    $('#fDest').value = draft.dest; $('#fDate').value = draft.date;
+    $('#fDest').value = draft.dest; $('#fDate').value = draft.date; drawWeekends();
     $('#resBox').innerHTML = tripReservation(draft, draftIdx);
     $('#propBox').innerHTML = proposalsHTML(draftIdx); bindProposals(); hydrateImages($('#propBox'));
     toast('Izbrano. Pritisni Shrani.');

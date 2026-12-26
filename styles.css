@@ -668,3 +668,8 @@ body.chat-mode .view { animation: none !important; }
 .add-row.what::before { display: none; }
 .add-row.what { padding-top: 0; }
 .add-row.what input { text-align: left; }
+
+/* ---------- Kdaj lahko? ---------- */
+.day { gap: 8px; }
+.day .prop-sub { min-height: 22px; }
+.all-ok { color: var(--green); font-weight: 600; }
